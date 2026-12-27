@@ -185,6 +185,7 @@
       <div class="divider">или через</div>
       <div class="social-row">
         <button class="btn" id="btnGoogle" type="button">Google</button>
+        <button class="btn" id="btnGithub" type="button">GitHub</button>
       </div>
       <div class="msg" id="authMsg"></div>
     </div>
@@ -247,7 +248,7 @@ let pendingName = "";
 
 function needOnline() {
   if (!offline) return true;
-  toast("База не подключена. Вставь ключ Firebase и открой сайт в браузере с интернетом.");
+  toast("Нет соединения с Firebase. В превью Arena интернет заблокирован — скачай файл и открой в обычном браузере с интернетом.");
   return false;
 }
 function authorVerified(g) {
@@ -397,7 +398,7 @@ function renderAdmin() {
       '<div class="sub">' + esc(authorName(g)) + " · " + esc(g.desc || "").slice(0, 90) + "</div></div>" +
       '<div class="admin-actions">' + acts + "</div></div>";
   const userRow = (uid, u) => {
-    const prov = { "google.com": "Google", password: "Почта" }[u.provider] || u.provider || "Почта";
+    const prov = { "google.com": "Google", "github.com": "GitHub", password: "Почта" }[u.provider] || u.provider || "Почта";
     return '<div class="admin-item">' +
       '<div class="avatar-letter" style="width:44px;height:44px;font-size:19px">' + esc((u.name || "A").charAt(0).toUpperCase()) + "</div>" +
       '<div class="grow"><b>' + esc(u.name) + "</b>" + (u.verified ? badgeSvg(16) : "") +
@@ -520,7 +521,7 @@ function fileToCover(file) {
 
 // ------------------------------------------------------------------ init
 function loadConfig() {
-  const core = JSON.parse(atob(CFG_PARTS.join("").split("").reverse().join("")));
+  const core = JSON.parse(atob(CFG_PARTS.join("")).split("").reverse().join(""));
   core.apiKey = FIREBASE_API_KEY;
   if (FIREBASE_APP_ID) core.appId = FIREBASE_APP_ID;
   return core;
@@ -530,9 +531,15 @@ let auth = null, db = null;
 
 async function loadData() {
   if (offline) return;
-  const snapG = await db.ref("games").once("value");
-  const snapU = await db.ref("users").once("value");
-  games = snapG.val() || {}; users = snapU.val() || {};
+  try {
+    const snapG = await db.ref("games").once("value");
+    const snapU = await db.ref("users").once("value");
+    games = snapG.val() || {}; users = snapU.val() || {};
+  } catch (e) {
+    console.error(e);
+    toast("База недоступна. Проверь правила Realtime Database в Firebase.");
+    return;
+  }
   route();
 }
 
@@ -541,24 +548,62 @@ function startOffline() {
   games = {};
 }
 
-async function init() {
-  bindUi();
-  if (typeof firebase === "undefined" || !FIREBASE_API_KEY) { startOffline(); route(); return; }
+let sdkStarted = false;
+
+function startFirebase() {
+  if (sdkStarted || typeof firebase === "undefined" || !FIREBASE_API_KEY) return;
+  sdkStarted = true;
   try {
     firebase.initializeApp(loadConfig());
     auth = firebase.auth(); db = firebase.database();
-  } catch (e) { startOffline(); route(); return; }
+    offline = false;
+  } catch (e) { console.error(e); startOffline(); route(); toast("Ошибка подключения: " + String((e && e.message) || e).slice(0, 140)); return; }
   auth.onAuthStateChanged(async (u) => {
     if (!u) { me = null; updateHeader(); route(); return; }
     try {
       me = await ensureUserRecord(u);
       if (me && me.banned) { toast("Этот аккаунт забанен админом"); await auth.signOut(); me = null; }
-    } catch (e) { me = null; }
+    } catch (e) { console.error(e); me = null; toast("Не получилось загрузить профиль. Проверь правила базы в Firebase."); }
     updateHeader();
     await loadData();
   });
   loadData();
   route();
+}
+
+function loadSdkFallback() {
+  const bases = [
+    "https://cdnjs.cloudflare.com/ajax/libs/firebase/10.12.2/",
+    "https://cdn.jsdelivr.net/npm/firebase@10.12.2/"
+  ];
+  const files = ["firebase-app-compat.min.js", "firebase-auth-compat.min.js", "firebase-database-compat.min.js"];
+  const loadOne = (src) => new Promise((resolve) => {
+    const sc = document.createElement("script");
+    let done = false;
+    const fin = (v) => { if (!done) { done = true; resolve(v); } };
+    sc.src = src; sc.onload = () => fin(true); sc.onerror = () => fin(false);
+    setTimeout(() => fin(false), 6000);
+    document.head.appendChild(sc);
+  });
+  return (async () => {
+    for (const b of bases) {
+      let ok = true;
+      for (const f of files) { if (!(await loadOne(b + f))) { ok = false; break; } }
+      if (ok && typeof firebase !== "undefined" && firebase.auth && firebase.database) return true;
+    }
+    return false;
+  })();
+}
+
+async function init() {
+  bindUi();
+  if (!FIREBASE_API_KEY) { startOffline(); route(); return; }
+  if (typeof firebase === "undefined") {
+    startOffline(); route();
+    loadSdkFallback().then((ok) => { if (ok) startFirebase(); });
+    return;
+  }
+  startFirebase();
 }
 
 function bindUi() {
@@ -602,6 +647,7 @@ function bindUi() {
   });
 
   el("btnGoogle").onclick = () => social(new firebase.auth.GoogleAuthProvider());
+  el("btnGithub").onclick = () => social(new firebase.auth.GithubAuthProvider());
 
   el("fCoverFile").addEventListener("change", async (e) => {
     const f = e.target.files && e.target.files[0]; if (!f) return;
@@ -700,5 +746,5 @@ async function adminAct(act, id) {
 
 window.addEventListener("load", () => setTimeout(init, 0));
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a708c8536d653a83',t:'MTc5ODM3OTMwMg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a708c8536d653a83',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a708d2303b99f5bf',t:'MTc5ODM3OTcwNg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a708d2303b99f5bf',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
