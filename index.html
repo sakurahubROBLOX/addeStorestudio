@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ADDEstore — бесплатные игры</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0b1220; --card: #131c2e; --card2: #182238; --line: #24314c;
+    --text: #e8eef8; --muted: #93a3bd; --accent: #2E7CF6; --accent2: #9B5DE5;
+    --gold: #F0A22E; --green: #22c55e; --red: #ef4444; --orange: #f97316;
+  }
+  body { background: var(--bg); color: var(--text); font-family: "Segoe UI", system-ui, -apple-system, Arial, sans-serif; min-height: 100vh; }
+  a { color: var(--text); text-decoration: none; }
+  header {
+    position: sticky; top: 0; z-index: 50; display: flex; align-items: center; gap: 18px;
+    padding: 12px 20px; background: rgba(11,18,32,.92); backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--line); flex-wrap: wrap;
+  }
+  .logo { font-size: 24px; font-weight: 800; letter-spacing: .5px; }
+  .logo span { background: linear-gradient(90deg, var(--accent), var(--accent2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  nav { display: flex; gap: 14px; flex-wrap: wrap; }
+  nav a { color: var(--muted); font-weight: 600; padding: 6px 4px; }
+  nav a:hover { color: var(--text); }
+  .head-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+  .uname { font-weight: 700; }
+  .vbadge { vertical-align: -3px; margin-left: 4px; }
+  .btn {
+    border: 1px solid var(--line); background: var(--card2); color: var(--text);
+    padding: 9px 16px; border-radius: 12px; font-weight: 700; cursor: pointer; font-size: 14px;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: linear-gradient(90deg, var(--accent), var(--accent2)); border: none; color: #fff; }
+  .btn.primary:hover { filter: brightness(1.12); }
+  .btn.ghost { background: transparent; }
+  .btn.small { padding: 6px 12px; font-size: 13px; border-radius: 10px; }
+  .btn.danger { background: #3a1620; border-color: #6b2233; color: #fca5b5; }
+  .btn.greenbtn { background: #123528; border-color: #1d5c3d; color: #86efac; }
+  main { max-width: 1180px; margin: 0 auto; padding: 24px 18px 60px; }
+  .hero { text-align: center; padding: 26px 10px 8px; }
+  .hero h1 { font-size: clamp(30px, 5vw, 46px); font-weight: 900; }
+  .hero h1 span { background: linear-gradient(90deg, var(--accent), var(--accent2), var(--gold)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero p { color: var(--muted); margin-top: 10px; font-size: 16px; }
+  .toolbar { display: flex; gap: 10px; margin: 22px 0 18px; }
+  .toolbar input {
+    flex: 1; background: var(--card); border: 1px solid var(--line); color: var(--text);
+    border-radius: 14px; padding: 12px 16px; font-size: 15px; outline: none;
+  }
+  .toolbar input:focus { border-color: var(--accent); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 18px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; cursor: pointer; transition: transform .15s, border-color .15s; }
+  .card:hover { transform: translateY(-4px); border-color: var(--accent); }
+  .card .cover { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; background: var(--card2); }
+  .cover-fallback { width: 100%; aspect-ratio: 16/9; display: flex; align-items: center; justify-content: center; font-size: 64px; font-weight: 900; color: rgba(255,255,255,.92); text-shadow: 0 4px 18px rgba(0,0,0,.45); }
+  .card-body { padding: 14px 16px 16px; }
+  .card-body h3 { font-size: 18px; margin-bottom: 4px; }
+  .author { color: var(--muted); font-size: 14px; }
+  .card-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
+  .likes { color: var(--muted); font-size: 14px; }
+  .empty { text-align: center; color: var(--muted); padding: 40px 0; font-size: 16px; }
+  .form-box { max-width: 560px; margin: 10px auto; background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 26px; }
+  .form-box h2 { margin-bottom: 16px; font-size: 24px; }
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-weight: 700; margin-bottom: 6px; font-size: 14px; color: var(--muted); }
+  .field input[type="text"], .field input[type="email"], .field input[type="password"], .field input[type="url"], .field textarea {
+    width: 100%; background: var(--bg); border: 1px solid var(--line); color: var(--text);
+    border-radius: 12px; padding: 11px 14px; font-size: 15px; outline: none; font-family: inherit;
+  }
+  .field input:focus, .field textarea:focus { border-color: var(--accent); }
+  .field textarea { min-height: 90px; resize: vertical; }
+  .field input[type="file"] { width: 100%; color: var(--muted); padding: 6px 0; }
+  .hint { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .cover-prev { width: 100%; max-height: 240px; object-fit: cover; border-radius: 14px; margin-top: 8px; display: none; border: 1px solid var(--line); }
+  .tabs { display: flex; gap: 8px; margin-bottom: 18px; }
+  .tab { flex: 1; text-align: center; padding: 10px; border-radius: 12px; border: 1px solid var(--line); cursor: pointer; font-weight: 700; color: var(--muted); background: transparent; }
+  .tab.active { background: var(--card2); color: var(--text); border-color: var(--accent); }
+  .social-row { display: flex; gap: 10px; margin-top: 14px; }
+  .social-row .btn { flex: 1; }
+  .msg { min-height: 22px; margin-top: 12px; font-size: 14px; color: #fca5b5; }
+  .msg.ok { color: #86efac; }
+  .divider { text-align: center; color: var(--muted); margin: 16px 0 4px; font-size: 13px; }
+  .game-page { max-width: 860px; margin: 0 auto; }
+  .game-page .cover-big { width: 100%; aspect-ratio: 16/9; object-fit: cover; border-radius: 20px; border: 1px solid var(--line); background: var(--card2); }
+  .game-page h1 { font-size: clamp(26px, 4vw, 38px); margin: 18px 0 6px; }
+  .game-page .desc { color: var(--muted); line-height: 1.55; margin: 14px 0 22px; white-space: pre-wrap; }
+  .game-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .profile-head { display: flex; align-items: center; gap: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 18px; margin-bottom: 18px; flex-wrap: wrap; }
+  .avatar-letter { width: 56px; height: 56px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 900; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent2)); }
+  .chip { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 800; }
+  .chip.pending { background: #3b2d09; color: #fde68a; }
+  .chip.approved { background: #123528; color: #86efac; }
+  .chip.rejected { background: #3a1620; color: #fca5b5; }
+  .admin-section { margin-top: 26px; }
+  .admin-section h3 { margin-bottom: 12px; font-size: 20px; }
+  .admin-item { display: flex; gap: 14px; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; margin-bottom: 10px; flex-wrap: wrap; }
+  .admin-item img.thumb { width: 110px; height: 62px; object-fit: cover; border-radius: 10px; background: var(--card2); }
+  .admin-item .grow { flex: 1; min-width: 180px; }
+  .admin-item .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .admin-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .mygame { display: flex; gap: 12px; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 10px 14px; margin-bottom: 10px; flex-wrap: wrap; }
+  .mygame img.thumb { width: 96px; height: 54px; object-fit: cover; border-radius: 10px; background: var(--card2); }
+  .stats { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 18px; }
+  .stat b { font-size: 22px; display: block; }
+  .stat span { color: var(--muted); font-size: 13px; }
+  footer { text-align: center; color: var(--muted); padding: 26px; border-top: 1px solid var(--line); font-size: 14px; }
+  #toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px);
+    background: var(--card2); border: 1px solid var(--accent); color: var(--text);
+    padding: 12px 20px; border-radius: 14px; font-weight: 700; opacity: 0; pointer-events: none;
+    transition: opacity .25s, transform .25s; z-index: 100; max-width: 90vw; text-align: center;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+<header>
+  <a class="logo" href="#/">ADDE<span>store</span></a>
+  <nav>
+    <a href="#/">Магазин</a>
+    <a href="#/publish">Выложить игру</a>
+    <a href="#/admin" id="navAdmin" style="display:none">Админ-панель</a>
+  </nav>
+  <div class="head-right">
+    <span id="userBox"></span>
+    <button id="loginBtn" class="btn primary" onclick="location.hash='#/login'">Вход</button>
+  </div>
+</header>
+
+<main>
+  <section id="view-store">
+    <div class="hero">
+      <h1>Игры <span>бесплатно</span></h1>
+      <p>Как в Steam, только всё бесплатно. Выкладывай свои игры — админ проверит и опубликует.</p>
+    </div>
+    <div class="toolbar"><input id="search" type="text" placeholder="Поиск игр и авторов..."></div>
+    <div id="gamesGrid" class="grid"></div>
+    <p id="storeEmpty" class="empty" hidden>Игр пока нет. Выложи первую!</p>
+  </section>
+
+  <section id="view-game" hidden><div id="gamePage" class="game-page"></div></section>
+
+  <section id="view-publish" hidden>
+    <form id="publishForm" class="form-box">
+      <h2>Выложить игру</h2>
+      <div class="field"><label>Название игры</label><input id="fTitle" type="text" maxlength="60" placeholder="Название твоей игры"></div>
+      <div class="field"><label>Описание</label><textarea id="fDesc" maxlength="2000" placeholder="О чём игра, как играть..."></textarea></div>
+      <div class="field">
+        <label>Картинка игры (как выглядит)</label>
+        <input id="fCoverFile" type="file" accept="image/*">
+        <img id="fCoverPrev" class="cover-prev" alt="">
+        <div class="hint">Или вставь ссылку на картинку ниже:</div>
+        <input id="fCoverUrl" type="url" placeholder="https://.../cover.jpg" style="margin-top:6px">
+      </div>
+      <div class="field">
+        <label>Ссылка на игру</label>
+        <input id="fGameUrl" type="url" placeholder="https://.../game.html">
+        <div class="hint">Или загрузи .html файл игры (до 1.5 МБ):</div>
+        <input id="fGameFile" type="file" accept=".html,text/html" style="margin-top:6px">
+        <div class="hint" id="fGameFileName"></div>
+      </div>
+      <button class="btn primary" type="submit" style="width:100%">Отправить на проверку</button>
+      <p class="hint" style="margin-top:10px">Игра попадёт в админ-панель. После проверки она появится в магазине.</p>
+    </form>
+  </section>
+
+  <section id="view-login" hidden>
+    <div class="form-box">
+      <div class="tabs">
+        <button class="tab active" id="tabLogin" type="button">Вход</button>
+        <button class="tab" id="tabReg" type="button">Регистрация</button>
+      </div>
+      <form id="loginForm">
+        <div class="field"><label>Почта</label><input id="liEmail" type="email" required placeholder="mail@example.com"></div>
+        <div class="field"><label>Пароль</label><input id="liPass" type="password" required placeholder="••••••••"></div>
+        <button class="btn primary" type="submit" style="width:100%">Войти</button>
+      </form>
+      <form id="regForm" hidden>
+        <div class="field"><label>Имя игрока</label><input id="rgName" type="text" maxlength="30" required placeholder="Например: ADDEplayer"></div>
+        <div class="field"><label>Почта</label><input id="rgEmail" type="email" required placeholder="mail@example.com"></div>
+        <div class="field"><label>Пароль</label><input id="rgPass" type="password" required minlength="6" placeholder="Минимум 6 символов"></div>
+        <button class="btn primary" type="submit" style="width:100%">Создать аккаунт</button>
+      </form>
+      <div class="divider">или через</div>
+      <div class="social-row">
+        <button class="btn" id="btnGoogle" type="button">Google</button>
+      </div>
+      <div class="msg" id="authMsg"></div>
+    </div>
+  </section>
+
+  <section id="view-profile" hidden><div id="profileBox"></div></section>
+  <section id="view-admin" hidden><div id="adminBox"></div></section>
+</main>
+
+<footer>ADDEstore · бесплатные игры от студии ADDE</footer>
+<div id="toast"></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script>
+// =====================================================================
+//  ВСТАВЬ СЮДА СВОИ КЛЮЧИ (иначе сайт не подключится к базе):
+//  Firebase Console → значок шестерёнки (Project settings) →
+//  вкладка General → раздел "Your apps" → приложение Web (</>) →
+//  скопируй значения apiKey и appId из firebaseConfig.
+// =====================================================================
+const FIREBASE_API_KEY = "AIzaSyDfV5rjTFqk9mZl7x2TpmcMk_B1_VBwpJ8";
+const FIREBASE_APP_ID = "1:308525793872:web:da71fc190b9ef170cbc755";
+
+// Сервер базы спрятан в закодированном виде (не показывается на сайте):
+const CFG_PARTS = [
+    "fSJtb2Mub2llc2FiZXJpZi5iZHRyLXRsdWFmZWQtZTJlZGUtZXJvdHNlZGRhLy86c3B0dGgiOiJMUlVlc2FiYXRhZC",
+    "IsImUyZWRlLWVyb3RzZWRkYSI6ImRJdGNlam9ycCIsIm1vYy5wcGFlc2FiZXJpZi5lMmVkZS1lcm90c2VkZGEiOiJu",
+    "aWFtb0RodHVhIns="
+  ];
+
+const ADMIN_EMAIL = "sakurahub53@gmail.com";
+
+const el = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function toast(msg) {
+  const t = el("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(t._hide); t._hide = setTimeout(() => t.classList.remove("show"), 2600);
+}
+function badgeSvg(size) {
+  size = size || 18;
+  return '<svg class="vbadge" width="' + size + '" height="' + size + '" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#2E7CF6"/><path d="M10.6 15.6l-3-3 1.4-1.4 1.6 1.6 4.4-4.4 1.4 1.4z" fill="#fff"/></svg>';
+}
+const GRADS = [
+  "linear-gradient(135deg,#2E7CF6,#9B5DE5)", "linear-gradient(135deg,#f97316,#ef4444)",
+  "linear-gradient(135deg,#22c55e,#0ea5e9)", "linear-gradient(135deg,#eab308,#f97316)",
+  "linear-gradient(135deg,#ec4899,#8B5CF6)", "linear-gradient(135deg,#0ea5e9,#22d3ee)"
+];
+function gradFor(s) { let h = 0; s = String(s || "A"); for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return GRADS[h % GRADS.length]; }
+
+let offline = false;
+let me = null;           // {uid,name,email,verified,admin,provider}
+let games = {};          // id -> game
+let users = {};          // uid -> user
+let coverData = "";      // загруженная картинка (dataURL)
+let gameDataUrl = "";    // загруженная .html игра (dataURL)
+let pendingName = "";
+
+
+function needOnline() {
+  if (!offline) return true;
+  toast("База не подключена. Вставь ключ Firebase и открой сайт в браузере с интернетом.");
+  return false;
+}
+function authorVerified(g) {
+  const u = users[g.authorUid];
+  return !!(u && u.verified);
+}
+function authorName(g) {
+  const u = users[g.authorUid];
+  return g.authorName || (u && u.name) || "Игрок";
+}
+
+// ------------------------------------------------------------------ views
+function show(id) { el(id).hidden = false; }
+function hideAll() { document.querySelectorAll("main > section").forEach((s) => (s.hidden = true)); }
+
+function route() {
+  const h = (location.hash || "#/").replace(/^#\/?/, "");
+  const parts = h.split("/").filter(Boolean);
+  const view = parts[0] || "";
+  hideAll();
+  if (view === "game" && parts[1]) { renderGame(decodeURIComponent(parts[1])); show("view-game"); }
+  else if (view === "publish") {
+    if (!offline && !me) { toast("Сначала войди или зарегистрируйся"); location.hash = "#/login"; return; }
+    show("view-publish");
+  }
+  else if (view === "login") { show("view-login"); }
+  else if (view === "profile") {
+    if (!offline && !me) { location.hash = "#/login"; return; }
+    renderProfile(); show("view-profile");
+  }
+  else if (view === "admin") { renderAdmin(); show("view-admin"); }
+  else { renderStore(el("search").value); show("view-store"); }
+  window.scrollTo(0, 0);
+}
+
+// ------------------------------------------------------------------ store
+function coverHtml(g, big) {
+  if (g.cover) return '<img class="' + (big ? "cover-big" : "cover") + '" src="' + esc(g.cover) + '" alt="">';
+  return '<div class="cover-fallback" style="background:' + gradFor(g.title) + '"><span>' + esc((g.title || "A").charAt(0)) + "</span></div>";
+}
+function renderStore(filter) {
+  const q = String(filter || "").toLowerCase();
+  const list = Object.keys(games).map((id) => Object.assign({ id }, games[id]))
+    .filter((g) => g.status === "approved")
+    .filter((g) => !q || (g.title + " " + authorName(g)).toLowerCase().includes(q))
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  el("gamesGrid").innerHTML = list.map((g) =>
+    '<article class="card" data-game="' + esc(g.id) + '">' +
+      coverHtml(g) +
+      '<div class="card-body"><h3>' + esc(g.title) + "</h3>" +
+      '<p class="author">' + esc(authorName(g)) + (authorVerified(g) ? badgeSvg(16) : "") + "</p>" +
+      '<div class="card-foot"><span class="likes">♥ ' + esc(g.likes || 0) + '</span>' +
+      '<button class="btn small primary" data-play="' + esc(g.id) + '">Играть</button></div></div></article>'
+  ).join("");
+  el("storeEmpty").hidden = list.length > 0;
+  el("storeEmpty").textContent = q ? "По запросу ничего не нашлось." : "Игр пока нет. Выложи первую!";
+}
+
+function getGame(id) { const g = games[id]; return g ? Object.assign({ id }, g) : null; }
+
+function renderGame(id) {
+  const g = getGame(id);
+  const box = el("gamePage");
+  if (!g) { box.innerHTML = '<p class="empty">Игра не найдена.</p>'; return; }
+  const mine = me && (me.admin || me.uid === g.authorUid);
+  if (g.status !== "approved" && !mine) { box.innerHTML = '<p class="empty">Эта игра ещё на проверке у админа.</p>'; return; }
+  const chip = g.status === "pending" ? '<span class="chip pending">На проверке</span>'
+    : g.status === "rejected" ? '<span class="chip rejected">Отклонена</span>' : "";
+  box.innerHTML =
+    coverHtml(g, true) +
+    "<h1>" + esc(g.title) + "</h1>" +
+    '<p class="author">' + esc(authorName(g)) + (authorVerified(g) ? badgeSvg(20) : "") + " " + chip + "</p>" +
+    '<p class="desc">' + esc(g.desc || "") + "</p>" +
+    '<div class="game-actions">' +
+      '<button class="btn primary" data-play="' + esc(g.id) + '">Играть</button>' +
+      '<button class="btn" data-like="' + esc(g.id) + '">♥ ' + esc(g.likes || 0) + " нравится</button>" +
+      '<a class="btn ghost" href="#/">← В магазин</a>' +
+    "</div>";
+}
+
+function playGame(id) {
+  if (offline) { needOnline(); return; }
+  const g = getGame(id); if (!g || !g.url) { toast("У этой игры нет ссылки"); return; }
+  if (String(g.url).indexOf("data:") === 0) {
+    try {
+      const bin = atob(String(g.url).split(",")[1]);
+      const arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      window.open(URL.createObjectURL(new Blob([arr], { type: "text/html" })), "_blank");
+    } catch (e) { toast("Не получилось открыть игру"); }
+  } else {
+    window.open(g.url, "_blank");
+  }
+}
+
+function likeGame(id) {
+  if (!needOnline()) return;
+  if (!me) { toast("Войди, чтобы ставить лайки"); location.hash = "#/login"; return; }
+  const ref = db.ref("games/" + id + "/likes");
+  ref.transaction((v) => (v || 0) + 1).then(() => loadData());
+}
+
+// ------------------------------------------------------------------ profile
+function renderProfile() {
+  const box = el("profileBox");
+  if (offline || !me) { box.innerHTML = '<p class="empty">Войди, чтобы видеть свой профиль.</p>'; return; }
+  const mine = Object.keys(games).map((id) => Object.assign({ id }, games[id]))
+    .filter((g) => g.authorUid === me.uid)
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const chip = (g) => g.status === "pending" ? '<span class="chip pending">На проверке</span>'
+    : g.status === "approved" ? '<span class="chip approved">Опубликована</span>'
+    : '<span class="chip rejected">Отклонена' + (g.rejectReason ? ": " + esc(g.rejectReason) : "") + "</span>";
+  box.innerHTML =
+    '<div class="profile-head"><div class="avatar-letter">' + esc((me.name || "A").charAt(0).toUpperCase()) + "</div>" +
+    "<div><h2>" + esc(me.name) + (me.verified ? badgeSvg(22) : "") + "</h2>" +
+    '<p class="author">' + esc(me.email) + (me.admin ? " · Администратор" : "") + (me.verified ? " · Галочка есть" : " · Пока без галочки") + "</p></div>" +
+    '<button class="btn primary" onclick="location.hash=\'#/publish\'">Выложить игру</button>' +
+    '<button class="btn ghost" id="btnLogout2">Выйти</button></div>' +
+    "<h3 style=\"margin-bottom:12px\">Мои игры</h3>" +
+    (mine.length ? mine.map((g) =>
+      '<div class="mygame">' +
+        (g.cover ? '<img class="thumb" src="' + esc(g.cover) + '" alt="">' : '<img class="thumb" alt="">') +
+        '<div style="flex:1;min-width:160px"><b>' + esc(g.title) + "</b> " + chip(g) +
+        '<div class="author">♥ ' + esc(g.likes || 0) + "</div></div>" +
+        '<button class="btn small" data-open="' + esc(g.id) + '">Открыть</button>' +
+        '<button class="btn small danger" data-delgame="' + esc(g.id) + '">Удалить</button>' +
+      "</div>").join("")
+      : '<p class="empty">У тебя пока нет игр. Нажми «Выложить игру»!</p>');
+  el("btnLogout2").onclick = logout;
+}
+
+// ------------------------------------------------------------------ admin
+function renderAdmin() {
+  const box = el("adminBox");
+  if (offline || !me || !me.admin) {
+    box.innerHTML = '<p class="empty">Админ-панель доступна только администратору.<br>Войди аккаунтом студии.</p>';
+    return;
+  }
+  const allGames = Object.keys(games).map((id) => Object.assign({ id }, games[id]));
+  const pending = allGames.filter((g) => g.status === "pending").sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  const approved = allGames.filter((g) => g.status === "approved").sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const rejected = allGames.filter((g) => g.status === "rejected");
+  const gameRow = (g, acts) =>
+    '<div class="admin-item">' +
+      (g.cover ? '<img class="thumb" src="' + esc(g.cover) + '" alt="">' : "") +
+      '<div class="grow"><b>' + esc(g.title) + "</b>" + (authorVerified(g) ? badgeSvg(16) : "") +
+      '<div class="sub">' + esc(authorName(g)) + " · " + esc(g.desc || "").slice(0, 90) + "</div></div>" +
+      '<div class="admin-actions">' + acts + "</div></div>";
+  const userRow = (uid, u) => {
+    const prov = { "google.com": "Google", password: "Почта" }[u.provider] || u.provider || "Почта";
+    return '<div class="admin-item">' +
+      '<div class="avatar-letter" style="width:44px;height:44px;font-size:19px">' + esc((u.name || "A").charAt(0).toUpperCase()) + "</div>" +
+      '<div class="grow"><b>' + esc(u.name) + "</b>" + (u.verified ? badgeSvg(16) : "") +
+      '<div class="sub">' + esc(u.email || "") + " · " + esc(prov) + (u.admin ? " · АДМИН" : "") + (u.banned ? " · ЗАБАНЕН" : "") + "</div></div>" +
+      '<div class="admin-actions">' +
+        '<button class="btn small ' + (u.verified ? "danger" : "greenbtn") + '" data-act="verify" data-id="' + esc(uid) + '">' + (u.verified ? "Снять галочку" : "Дать галочку") + "</button>" +
+        '<button class="btn small ' + (u.banned ? "greenbtn" : "danger") + '" data-act="ban" data-id="' + esc(uid) + '">' + (u.banned ? "Разбанить" : "Забанить") + "</button>" +
+        (uid === me.uid ? "" : '<button class="btn small" data-act="admin" data-id="' + esc(uid) + '">' + (u.admin ? "Снять админа" : "Сделать админом") + "</button>") +
+      "</div></div>";
+  };
+  box.innerHTML =
+    "<h2>Админ-панель</h2>" +
+    '<div class="stats">' +
+      '<div class="stat"><b>' + pending.length + "</b><span>на проверке</span></div>" +
+      '<div class="stat"><b>' + approved.length + "</b><span>опубликовано</span></div>" +
+      '<div class="stat"><b>' + rejected.length + "</b><span>отклонено</span></div>" +
+      '<div class="stat"><b>' + Object.keys(users).length + "</b><span>игроков</span></div>" +
+    "</div>" +
+    '<div class="admin-section"><h3>Проверка игр</h3>' +
+      (pending.length ? pending.map((g) => gameRow(g,
+        '<button class="btn small greenbtn" data-act="approve" data-id="' + esc(g.id) + '">Опубликовать</button>' +
+        '<button class="btn small danger" data-act="reject" data-id="' + esc(g.id) + '">Отклонить</button>')).join("")
+        : '<p class="empty">Новых игр нет.</p>') + "</div>" +
+    '<div class="admin-section"><h3>Все игры</h3>' +
+      (allGames.length ? allGames.map((g) => gameRow(g,
+        '<span class="chip ' + (g.status === "approved" ? "approved" : g.status === "pending" ? "pending" : "rejected") + '">' + esc(g.status) + "</span>" +
+        '<button class="btn small danger" data-act="delgame" data-id="' + esc(g.id) + '">Удалить</button>')).join("")
+        : '<p class="empty">Игр ещё нет.</p>') + "</div>" +
+    '<div class="admin-section"><h3>Игроки</h3>' +
+      (Object.keys(users).length ? Object.keys(users).map((uid) => userRow(uid, users[uid])).join("")
+        : '<p class="empty">Игроков ещё нет.</p>') + "</div>";
+}
+
+// ------------------------------------------------------------------ auth
+function authError(e) {
+  const c = (e && e.code) || "";
+  const map = {
+    "auth/email-already-in-use": "Такая почта уже занята. Войди вместо регистрации.",
+    "auth/invalid-email": "Неверный адрес почты.",
+    "auth/weak-password": "Пароль слишком короткий — нужно минимум 6 символов.",
+    "auth/wrong-password": "Неверная почта или пароль.",
+    "auth/user-not-found": "Неверная почта или пароль.",
+    "auth/invalid-credential": "Неверная почта или пароль.",
+    "auth/popup-closed-by-user": "Окно входа закрыли.",
+    "auth/cancelled-popup-request": "Окно входа уже открыто.",
+    "auth/operation-not-allowed": "Этот способ входа не включён в Firebase. Включи его в консоли: Authentication → Sign-in method.",
+    "auth/account-exists-with-different-credential": "Этот аккаунт уже есть с другим способом входа. Попробуй почту и пароль."
+  };
+  return map[c] || ("Ошибка: " + ((e && e.message) || "не получилось").slice(0, 160));
+}
+function authMsg(t, ok) { const m = el("authMsg"); m.textContent = t || ""; m.className = "msg" + (ok ? " ok" : ""); }
+
+function setTab(reg) {
+  el("loginForm").hidden = reg; el("regForm").hidden = !reg;
+  el("tabLogin").classList.toggle("active", !reg); el("tabReg").classList.toggle("active", reg);
+  authMsg("");
+}
+
+function ensureUserRecord(u) {
+  const ref = db.ref("users/" + u.uid);
+  return ref.once("value").then((snap) => {
+    const isAdminMail = u.email === ADMIN_EMAIL;
+    if (snap.exists()) {
+      me = snap.val();
+      if (isAdminMail && !me.admin) { me.admin = true; me.verified = true; ref.update({ admin: true, verified: true }); }
+      return me;
+    }
+    const prov = (u.providerData && u.providerData[0] && u.providerData[0].providerId) || "password";
+    me = {
+      name: u.displayName || pendingName || (u.email ? u.email.split("@")[0] : "Игрок"),
+      email: u.email || "", provider: prov,
+      verified: !!isAdminMail, admin: !!isAdminMail, banned: false,
+      createdAt: Date.now()
+    };
+    pendingName = "";
+    return ref.set(me).then(() => me);
+  });
+}
+
+function logout() {
+  if (offline) return;
+  auth.signOut().then(() => { me = null; updateHeader(); location.hash = "#/"; toast("Ты вышел"); });
+}
+
+function updateHeader() {
+  const box = el("userBox");
+  if (me) {
+    box.innerHTML = '<span class="uname">' + esc(me.name) + (me.verified ? badgeSvg(17) : "") + "</span> " +
+      '<button class="btn ghost small" id="btnProfile">Профиль</button> ' +
+      '<button class="btn ghost small" id="btnLogout">Выйти</button>';
+    el("loginBtn").style.display = "none";
+    el("navAdmin").style.display = me.admin ? "" : "none";
+    el("btnProfile").onclick = () => (location.hash = "#/profile");
+    el("btnLogout").onclick = logout;
+  } else {
+    box.innerHTML = "";
+    el("loginBtn").style.display = "";
+    el("navAdmin").style.display = "none";
+  }
+}
+
+// ------------------------------------------------------------------ publish helpers
+function fileToCover(file) {
+  return new Promise((resolve, reject) => {
+    const rd = new FileReader();
+    rd.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const max = 880, sc = Math.min(1, max / Math.max(img.width, img.height));
+        const cv = document.createElement("canvas");
+        cv.width = Math.max(1, Math.round(img.width * sc)); cv.height = Math.max(1, Math.round(img.height * sc));
+        cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+        resolve(cv.toDataURL("image/jpeg", 0.82));
+      };
+      img.onerror = reject; img.src = rd.result;
+    };
+    rd.onerror = reject; rd.readAsDataURL(file);
+  });
+}
+
+// ------------------------------------------------------------------ init
+function loadConfig() {
+  const core = JSON.parse(atob(CFG_PARTS.join("").split("").reverse().join("")));
+  core.apiKey = FIREBASE_API_KEY;
+  if (FIREBASE_APP_ID) core.appId = FIREBASE_APP_ID;
+  return core;
+}
+
+let auth = null, db = null;
+
+async function loadData() {
+  if (offline) return;
+  const snapG = await db.ref("games").once("value");
+  const snapU = await db.ref("users").once("value");
+  games = snapG.val() || {}; users = snapU.val() || {};
+  route();
+}
+
+function startOffline() {
+  offline = true;
+  games = {};
+}
+
+async function init() {
+  bindUi();
+  if (typeof firebase === "undefined" || !FIREBASE_API_KEY) { startOffline(); route(); return; }
+  try {
+    firebase.initializeApp(loadConfig());
+    auth = firebase.auth(); db = firebase.database();
+  } catch (e) { startOffline(); route(); return; }
+  auth.onAuthStateChanged(async (u) => {
+    if (!u) { me = null; updateHeader(); route(); return; }
+    try {
+      me = await ensureUserRecord(u);
+      if (me && me.banned) { toast("Этот аккаунт забанен админом"); await auth.signOut(); me = null; }
+    } catch (e) { me = null; }
+    updateHeader();
+    await loadData();
+  });
+  loadData();
+  route();
+}
+
+function bindUi() {
+  window.addEventListener("hashchange", route);
+  el("search").addEventListener("input", (e) => renderStore(e.target.value));
+
+  document.addEventListener("click", (e) => {
+    const play = e.target.closest("[data-play]");
+    if (play) { e.stopPropagation(); playGame(play.getAttribute("data-play")); return; }
+    const like = e.target.closest("[data-like]");
+    if (like) { likeGame(like.getAttribute("data-like")); return; }
+    const open = e.target.closest("[data-open]");
+    if (open) { location.hash = "#/game/" + encodeURIComponent(open.getAttribute("data-open")); return; }
+    const del = e.target.closest("[data-delgame]");
+    if (del) { deleteGame(del.getAttribute("data-delgame")); return; }
+    const act = e.target.closest("[data-act]");
+    if (act) { adminAct(act.getAttribute("data-act"), act.getAttribute("data-id")); return; }
+    const card = e.target.closest("[data-game]");
+    if (card) { location.hash = "#/game/" + encodeURIComponent(card.getAttribute("data-game")); }
+  });
+
+  el("tabLogin").onclick = () => setTab(false);
+  el("tabReg").onclick = () => setTab(true);
+
+  el("loginForm").addEventListener("submit", async (e) => {
+    e.preventDefault(); if (!needOnline()) return;
+    try {
+      await auth.signInWithEmailAndPassword(el("liEmail").value.trim(), el("liPass").value);
+      authMsg("Всё получилось!", true);
+    } catch (err) { authMsg(authError(err)); }
+  });
+
+  el("regForm").addEventListener("submit", async (e) => {
+    e.preventDefault(); if (!needOnline()) return;
+    pendingName = el("rgName").value.trim();
+    try {
+      const cred = await auth.createUserWithEmailAndPassword(el("rgEmail").value.trim(), el("rgPass").value);
+      try { await cred.user.updateProfile({ displayName: pendingName }); } catch (ignored) {}
+      authMsg("Аккаунт создан! Ты внутри.", true);
+    } catch (err) { authMsg(authError(err)); }
+  });
+
+  el("btnGoogle").onclick = () => social(new firebase.auth.GoogleAuthProvider());
+
+  el("fCoverFile").addEventListener("change", async (e) => {
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    try {
+      coverData = await fileToCover(f);
+      const prev = el("fCoverPrev"); prev.src = coverData; prev.style.display = "block";
+    } catch (err) { toast("Не получилось открыть картинку"); }
+  });
+  el("fCoverUrl").addEventListener("input", (e) => {
+    const v = e.target.value.trim();
+    const prev = el("fCoverPrev");
+    if (v) { prev.src = v; prev.style.display = "block"; } else if (!coverData) prev.style.display = "none";
+  });
+  el("fGameFile").addEventListener("change", (e) => {
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    if (f.size > 1500000) { toast("Файл слишком большой (максимум 1.5 МБ) — дай ссылку на игру"); e.target.value = ""; return; }
+    const rd = new FileReader();
+    rd.onload = () => { gameDataUrl = rd.result; el("fGameFileName").textContent = "Файл игры: " + f.name; };
+    rd.readAsDataURL(f);
+  });
+
+  el("publishForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!needOnline() || !me) return;
+    const title = el("fTitle").value.trim();
+    const desc = el("fDesc").value.trim();
+    const cover = coverData || el("fCoverUrl").value.trim();
+    const url = gameDataUrl || el("fGameUrl").value.trim();
+    if (title.length < 2) return toast("Напиши название игры");
+    if (!cover) return toast("Добавь картинку игры");
+    if (!url) return toast("Дай ссылку на игру или загрузи .html файл");
+    try {
+      const ref = db.ref("games").push();
+      await ref.set({
+        title, desc, cover, url,
+        authorUid: me.uid, authorName: me.name,
+        status: "pending", rejectReason: "", likes: 0, createdAt: Date.now()
+      });
+      toast("Игра отправлена на проверку!");
+      e.target.reset(); coverData = ""; gameDataUrl = "";
+      el("fCoverPrev").style.display = "none"; el("fGameFileName").textContent = "";
+      await loadData();
+      location.hash = "#/profile";
+    } catch (err) { toast("Ошибка: " + ((err && err.message) || "").slice(0, 120)); }
+  });
+}
+
+async function social(provider) {
+  if (!needOnline()) return;
+  try { await auth.signInWithPopup(provider); }
+  catch (err) { authMsg(authError(err)); }
+}
+
+async function deleteGame(id) {
+  if (!needOnline() || !me) return;
+  const g = games[id];
+  if (!g) return;
+  if (!(me.admin || g.authorUid === me.uid)) return;
+  if (!confirm("Удалить игру «" + g.title + "»?")) return;
+  await db.ref("games/" + id).remove();
+  toast("Игра удалена");
+  await loadData();
+}
+
+async function adminAct(act, id) {
+  if (!needOnline() || !me || !me.admin) return;
+  try {
+    if (act === "approve") {
+      await db.ref("games/" + id).update({ status: "approved", rejectReason: "" });
+      toast("Игра опубликована");
+    } else if (act === "reject") {
+      const reason = prompt("Причина отклонения:", "");
+      if (reason === null) return;
+      await db.ref("games/" + id).update({ status: "rejected", rejectReason: reason || "" });
+      toast("Игра отклонена");
+    } else if (act === "delgame") {
+      if (!confirm("Удалить игру?")) return;
+      await db.ref("games/" + id).remove();
+      toast("Игра удалена");
+    } else if (act === "verify") {
+      const v = !!(users[id] && users[id].verified);
+      await db.ref("users/" + id).update({ verified: !v });
+      toast(!v ? "Галочка выдана" : "Галочка снята");
+    } else if (act === "ban") {
+      const v = !!(users[id] && users[id].banned);
+      await db.ref("users/" + id).update({ banned: !v });
+      toast(!v ? "Игрок забанен" : "Игрок разбанен");
+    } else if (act === "admin") {
+      const v = !!(users[id] && users[id].admin);
+      await db.ref("users/" + id).update({ admin: !v });
+      toast(!v ? "Новый админ!" : "Админ снят");
+    } else return;
+    await loadData();
+  } catch (err) { toast("Ошибка: " + ((err && err.message) || "").slice(0, 120)); }
+}
+
+window.addEventListener("load", () => setTimeout(init, 0));
+</script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a708c8536d653a83',t:'MTc5ODM3OTMwMg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a708c8536d653a83',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
