@@ -48,6 +48,7 @@
     border-radius: 14px; padding: 12px 16px; font-size: 15px; outline: none;
   }
   .toolbar input:focus { border-color: var(--accent); }
+  .toolbar select { background: var(--card); border: 1px solid var(--line); color: var(--text); border-radius: 14px; padding: 12px 14px; font-size: 15px; outline: none; flex: none; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 18px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; cursor: pointer; transition: transform .15s, border-color .15s; }
   .card:hover { transform: translateY(-4px); border-color: var(--accent); }
@@ -139,7 +140,7 @@
       <h1>Игры <span>бесплатно</span></h1>
       <p>Как в Steam, только всё бесплатно. Выкладывай свои игры — админ проверит и опубликует.</p>
     </div>
-    <div class="toolbar"><input id="search" type="text" placeholder="Поиск игр и авторов..."></div>
+    <div class="toolbar"><input id="search" type="text" placeholder="Поиск игр и авторов..."><select id="storeSort" title="Сортировка игр"><option value="new">Сначала свежие</option><option value="likes">По лайкам</option><option value="downloads">По скачиваниям</option></select></div>
     <div id="gamesGrid" class="grid"></div>
     <p id="storeEmpty" class="empty" hidden>Игр пока нет. Выложи первую!</p>
   </section>
@@ -161,7 +162,7 @@
       <div class="field">
         <label>Ссылка на игру или файл игры</label>
         <input id="fGameUrl" type="url" placeholder="https://.../game.html или https://.../game.exe">
-        <div class="hint">Или загрузи файл: .html до 1.5 МБ — играется прямо на сайте; .exe, .zip, .apk и другие — до 400 МБ, файл загрузится в хранилище или на бесплатный GoFile (без регистрации), а игроки смогут его скачать. Большой файл грузится долго — не закрывай страницу во время загрузки.</div>
+        <div class="hint">Или загрузи файл: .html до 1.5 МБ — играется прямо на сайте; .exe, .zip, .apk и другие — до 600 МБ, файл загрузится в хранилище или на бесплатный GoFile (без регистрации), а игроки смогут его скачать. Большой файл грузится долго — не закрывай страницу во время загрузки.</div>
         <input id="fGameFile" type="file" accept=".html,.htm,.exe,.zip,.rar,.7z,.apk,.msi,.dmg,text/html" style="margin-top:6px">
         <div class="hint" id="fGameFileName"></div>
         <div id="uploadProgressWrap" hidden style="margin-top:8px">
@@ -170,6 +171,12 @@
         </div>
         <div class="hint" style="margin-top:10px">Если загрузил .exe на обменник (Google Drive и т.п.) и дал ссылку выше — напиши здесь имя файла, тогда в магазине у игры будет кнопка «Скачать»:</div>
         <input id="fFileName" type="text" maxlength="120" placeholder="Например: StalnoyRubezh.exe" style="margin-top:6px">
+      </div>
+      <div class="field">
+        <label>Или напиши код игры сам (HTML)</label>
+        <textarea id="fGameCode" rows="10" spellcheck="false" style="font-family:Consolas,Menlo,monospace;font-size:13px" placeholder="&lt;!DOCTYPE html&gt; — напиши свою игру прямо здесь на HTML/CSS/JS: например canvas, кнопки и скрипт. Готовый короткий код игры поместится сюда целиком."></textarea>
+        <div class="hint">Если поле заполнено — игра сохранится из этого кода (приоритет выше файла и ссылки) и после проверки админом будет запускаться на сайте по кнопке «Играть». Очень длинный код лучше загружать .html файлом (до 1.5 МБ).</div>
+        <button class="btn small" type="button" id="fGameCodePreview" style="margin-top:8px">▶ Проверить код</button>
       </div>
       <div class="field"><label style="display:flex;gap:8px;align-items:center;font-weight:600;color:var(--text)"><input id="fVerifyReq" type="checkbox"> Запросить галочку для игры (админ проверит и решит)</label></div>
       <button class="btn primary" type="submit" style="width:100%">Отправить на проверку</button>
@@ -267,6 +274,14 @@ function adminBadgeSvg(size) {
   size = size || 18;
   return '<svg class="vbadge" width="' + size + '" height="' + size + '" viewBox="0 0 24 24"><title>Администратор</title><path fill="#F0A22E" d="M3 17.5h18L19.8 9 14.5 12.5 12 7l-2.5 5.5L4.2 9 3 17.5z"/><rect x="3" y="18.6" width="18" height="2" rx="1" fill="#C47F17"/></svg>';
 }
+function hitBadgeSvg(size) {
+  size = size || 18;
+  return '<svg class="vbadge" width="' + size + '" height="' + size + '" viewBox="0 0 24 24"><title>Популярная игра</title><path fill="#f97316" d="M13 2 4.5 13.5H11L9.8 22 19 10h-6.5L13 2z"/></svg>';
+}
+function starBadgeSvg(size) {
+  size = size || 16;
+  return '<svg class="vbadge" width="' + size + '" height="' + size + '" viewBox="0 0 24 24"><title>Опытный автор</title><path fill="#9B5DE5" d="M12 2l2.9 6.3 6.9.8-5.1 4.7 1.4 6.8L12 17.3 5.9 20.6l1.4-6.8L2.2 9.1l6.9-.8L12 2z"/></svg>';
+}
 const GRADS = [
   "linear-gradient(135deg,#2E7CF6,#9B5DE5)", "linear-gradient(135deg,#f97316,#ef4444)",
   "linear-gradient(135deg,#22c55e,#0ea5e9)", "linear-gradient(135deg,#eab308,#f97316)",
@@ -281,8 +296,8 @@ let users = {};          // uid -> user
 let coverData = "";      // загруженная картинка (dataURL)
 let gameDataUrl = "";    // загруженная .html игра (dataURL)
 let gameFile = null;     // выбранный файл игры для Storage (.exe/.zip/большой файл)
-let storage = null;      // Firebase Storage — файлы игр до 400 МБ
-const MAX_FILE_BYTES = 400 * 1024 * 1024;
+let storage = null;      // Firebase Storage — файлы игр до 600 МБ
+const MAX_FILE_BYTES = 600 * 1024 * 1024;
 const MAX_INLINE_HTML = 1500000;
 const FILE_EXTS = ["exe", "zip", "rar", "7z", "apk", "msi", "dmg", "iso"];
 let pendingName = "";
@@ -300,6 +315,15 @@ function authorVerified(g) {
 function authorIsAdmin(g) {
   const u = users[g.authorUid];
   return !!(u && u.admin);
+}
+function authorApprovedCount(uid) {
+  return Object.keys(games).filter((id) => games[id].authorUid === uid && games[id].status === "approved").length;
+}
+function authorIsPro(g) {
+  return authorApprovedCount(g.authorUid) >= 5;
+}
+function isHitGame(g) {
+  return !!g && ((Number(g.downloads) || 0) >= 50 || (Number(g.likes) || 0) >= 25);
 }
 function authorName(g) {
   const u = users[g.authorUid];
@@ -519,13 +543,18 @@ function renderStore(filter) {
   const list = Object.keys(games).map((id) => Object.assign({ id }, games[id]))
     .filter((g) => g.status === "approved")
     .filter((g) => !q || (g.title + " " + authorName(g)).toLowerCase().includes(q))
-    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    .sort((a, b) => {
+      const mode = el("storeSort") ? el("storeSort").value : "new";
+      if (mode === "likes") return ((b.likes || 0) - (a.likes || 0)) || ((b.createdAt || 0) - (a.createdAt || 0));
+      if (mode === "downloads") return ((b.downloads || 0) - (a.downloads || 0)) || ((b.createdAt || 0) - (a.createdAt || 0));
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    });
   el("gamesGrid").innerHTML = list.map((g) =>
     '<article class="card" data-game="' + esc(g.id) + '">' +
       coverHtml(g) +
-      '<div class="card-body"><h3>' + esc(g.title) + (g.verified ? gameBadgeSvg(18) : "") + "</h3>" +
-      '<p class="author">' + esc(authorName(g)) + (authorVerified(g) ? badgeSvg(16) : "") + (authorIsAdmin(g) ? adminBadgeSvg(16) : "") + "</p>" +
-      '<div class="card-foot"><span class="likes">♥ ' + esc(g.likes || 0) + (isDownloadGame(g) ? ' · ⬇ ' + esc(g.downloads || 0) : '') + '</span>' +
+      '<div class="card-body"><h3>' + esc(g.title) + (g.verified ? gameBadgeSvg(18) : "") + (isHitGame(g) ? hitBadgeSvg(18) : "") + "</h3>" +
+      '<p class="author">' + esc(authorName(g)) + (authorVerified(g) ? badgeSvg(16) : "") + (authorIsAdmin(g) ? adminBadgeSvg(16) : "") + (authorIsPro(g) ? starBadgeSvg(16) : "") + "</p>" +
+      '<div class="card-foot"><span class="likes">♥ ' + esc(g.likes || 0) + (isDownloadGame(g) ? ' · ⬇ ' + esc(g.downloads || 0) + (g.fileSize ? ' · ' + fmtSize(g.fileSize) : '') : '') + '</span>' +
       '<button class="btn small primary" data-play="' + esc(g.id) + '">' + (isDownloadGame(g) ? "Скачать" : "Играть") + "</button></div></div></article>"
   ).join("");
   el("storeEmpty").hidden = list.length > 0;
@@ -544,8 +573,8 @@ function renderGame(id) {
     : g.status === "rejected" ? '<span class="chip rejected">Отклонена</span>' : "";
   box.innerHTML =
     coverHtml(g, true) +
-    "<h1>" + esc(g.title) + (g.verified ? gameBadgeSvg(26) : "") + "</h1>" +
-    '<p class="author">' + esc(authorName(g)) + (authorVerified(g) ? badgeSvg(20) : "") + (authorIsAdmin(g) ? adminBadgeSvg(18) : "") + " " + chip + (g.verifyRequested && !g.verified ? ' <span class="chip pending">Заявка на галочку на проверке</span>' : "") + "</p>" +
+    "<h1>" + esc(g.title) + (g.verified ? gameBadgeSvg(26) : "") + (isHitGame(g) ? hitBadgeSvg(26) : "") + "</h1>" +
+    '<p class="author">' + esc(authorName(g)) + (authorVerified(g) ? badgeSvg(20) : "") + (authorIsAdmin(g) ? adminBadgeSvg(18) : "") + (authorIsPro(g) ? starBadgeSvg(18) : "") + " " + chip + (g.verifyRequested && !g.verified ? ' <span class="chip pending">Заявка на галочку на проверке</span>' : "") + "</p>" +
     '<p class="desc">' + esc(g.desc || "") + "</p>" +
     (isDownloadGame(g) ? '<p class="author">📁 Файл: ' + esc(g.fileName || "игра") + (g.fileSize ? " · " + fmtSize(g.fileSize) : "") + " · скачиваний: " + esc(g.downloads || 0) + "<br>Такой файл не запускается в браузере — нажми «Скачать файл» и открой его на компьютере.</p>" : "") +
     '<div class="game-actions">' +
@@ -612,7 +641,7 @@ function renderProfile() {
     (mine.length ? mine.map((g) =>
       '<div class="mygame">' +
         (g.cover ? '<img class="thumb" src="' + esc(g.cover) + '" alt="">' : '<img class="thumb" alt="">') +
-        '<div style="flex:1;min-width:160px"><b>' + esc(g.title) + "</b> " + chip(g) + (g.verified ? gameBadgeSvg(16) : "") + (g.verifyRequested && !g.verified ? '<span class="chip pending">Галочка на проверке</span>' : "") +
+        '<div style="flex:1;min-width:160px"><b>' + esc(g.title) + "</b> " + chip(g) + (g.verified ? gameBadgeSvg(16) : "") + (isHitGame(g) ? hitBadgeSvg(16) : "") + (g.verifyRequested && !g.verified ? '<span class="chip pending">Галочка на проверке</span>' : "") +
         '<div class="author">♥ ' + esc(g.likes || 0) + "</div></div>" +
         '<button class="btn small" data-open="' + esc(g.id) + '">Открыть</button>' +
         '<button class="btn small danger" data-delgame="' + esc(g.id) + '">Удалить</button>' +
@@ -655,14 +684,14 @@ function renderAdmin() {
   const gameRow = (g, acts) =>
     '<div class="admin-item">' +
       (g.cover ? '<img class="thumb" src="' + esc(g.cover) + '" alt="">' : "") +
-      '<div class="grow"><b>' + esc(g.title) + "</b>" + (g.verified ? gameBadgeSvg(16) : "") + (authorIsAdmin(g) ? adminBadgeSvg(16) : "") + (authorVerified(g) ? badgeSvg(16) : "") +
+      '<div class="grow"><b>' + esc(g.title) + "</b>" + (g.verified ? gameBadgeSvg(16) : "") + (isHitGame(g) ? hitBadgeSvg(16) : "") + (authorIsAdmin(g) ? adminBadgeSvg(16) : "") + (authorIsPro(g) ? starBadgeSvg(16) : "") + (authorVerified(g) ? badgeSvg(16) : "") +
       '<div class="sub">' + esc(authorName(g)) + " · " + esc(g.desc || "").slice(0, 90) + (isDownloadGame(g) ? "<br>📁 " + esc(g.fileName || "файл игры") + (g.fileSize ? " · " + fmtSize(g.fileSize) : "") + " · ⬇ " + esc(g.downloads || 0) : "") + "</div></div>" +
       '<div class="admin-actions">' + acts + "</div></div>";
   const userRow = (uid, u) => {
     const prov = { "google.com": "Google", "github.com": "GitHub", password: "Почта" }[u.provider] || u.provider || "Почта";
     return '<div class="admin-item">' +
       '<div class="avatar-letter" style="width:44px;height:44px;font-size:19px">' + esc((u.name || "A").charAt(0).toUpperCase()) + "</div>" +
-      '<div class="grow"><b>' + esc(u.name) + "</b>" + (u.verified ? badgeSvg(16) : "") + (u.admin ? adminBadgeSvg(16) : "") +
+      '<div class="grow"><b>' + esc(u.name) + "</b>" + (u.verified ? badgeSvg(16) : "") + (u.admin ? adminBadgeSvg(16) : "") + (authorApprovedCount(uid) >= 5 ? starBadgeSvg(16) : "") +
       '<div class="sub">' + esc(u.email || "") + " · " + esc(prov) + (u.admin ? " · АДМИН" : "") + (u.banned ? " · ЗАБАНЕН" : "") + "</div></div>" +
       '<div class="admin-actions">' +
         '<button class="btn small ' + (u.verified ? "danger" : "greenbtn") + '" data-act="verify" data-id="' + esc(uid) + '">' + (u.verified ? "Снять галочку" : "Дать галочку") + "</button>" +
@@ -767,6 +796,16 @@ function updateHeader() {
 }
 
 // ------------------------------------------------------------------ publish helpers
+function htmlCodeToDataUrl(code) {
+  const bytes = new TextEncoder().encode(code);
+  let bin = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return "data:text/html;base64," + btoa(bin);
+}
+
 function fileToCover(file) {
   return new Promise((resolve, reject) => {
     const rd = new FileReader();
@@ -877,6 +916,7 @@ async function init() {
 function bindUi() {
   window.addEventListener("hashchange", route);
   el("search").addEventListener("input", (e) => renderStore(e.target.value));
+  el("storeSort").addEventListener("change", () => renderStore(el("search").value));
 
   document.addEventListener("click", (e) => {
     const play = e.target.closest("[data-play]");
@@ -931,11 +971,17 @@ function bindUi() {
     const prev = el("fCoverPrev");
     if (v) { prev.src = v; prev.style.display = "block"; } else if (!coverData) prev.style.display = "none";
   });
+  el("fGameCodePreview").onclick = () => {
+    const code = el("fGameCode").value.trim();
+    if (!code) { toast("Сначала напиши код игры"); return; }
+    window.open(URL.createObjectURL(new Blob([code], { type: "text/html" })), "_blank");
+  };
+
   el("fGameFile").addEventListener("change", (e) => {
     const f = e.target.files && e.target.files[0];
     gameFile = null; gameDataUrl = "";
     if (!f) { el("fGameFileName").textContent = ""; return; }
-    if (f.size > MAX_FILE_BYTES) { toast("Файл слишком большой: " + fmtSize(f.size) + ". Максимум 400 МБ — или дай прямую ссылку на файл"); e.target.value = ""; return; }
+    if (f.size > MAX_FILE_BYTES) { toast("Файл слишком большой: " + fmtSize(f.size) + ". Максимум 600 МБ — или дай прямую ссылку на файл"); e.target.value = ""; return; }
     const ext = extOf(f.name);
     if (ext === "html" || ext === "htm") {
       if (f.size > MAX_INLINE_HTML) {
@@ -949,7 +995,7 @@ function bindUi() {
       }
     } else {
       gameFile = f;
-      el("fGameFileName").textContent = "Файл игры: " + f.name + " (" + fmtSize(f.size) + ") — загрузится в хранилище (до 400 МБ, может занять время)";
+      el("fGameFileName").textContent = "Файл игры: " + f.name + " (" + fmtSize(f.size) + ")" + (f.size > 400 * 1024 * 1024 ? " — большой файл, загрузка может занять долгое время, не закрывай страницу" : " — загрузится в хранилище или на GoFile (до 600 МБ, может занять время)");
     }
   });
 
@@ -959,17 +1005,25 @@ function bindUi() {
     const title = el("fTitle").value.trim();
     const desc = el("fDesc").value.trim();
     const cover = coverData || el("fCoverUrl").value.trim();
-    let url = gameDataUrl || el("fGameUrl").value.trim();
-    const fileName = gameFile ? gameFile.name : el("fFileName").value.trim();
+    const code = el("fGameCode").value.trim();
+    let url = "";
+    if (code) {
+      if (code.length > 1500000) return toast("Код игры слишком длинный — загрузи .html файлом (до 1.5 МБ) или дай ссылку на игру");
+      if (code.indexOf("<") === -1) return toast("Похоже, это не HTML-код: нужен тег, например <canvas>, <button> или <div>");
+      url = htmlCodeToDataUrl(code);
+    } else {
+      url = gameDataUrl || el("fGameUrl").value.trim();
+    }
+    const fileName = code ? "" : (gameFile ? gameFile.name : el("fFileName").value.trim());
     const fileSize = gameFile ? gameFile.size : 0;
     let storagePath = "";
     if (title.length < 2) return toast("Напиши название игры");
     if (!cover) return toast("Добавь картинку игры");
-    if (!url && !gameFile) return toast("Дай ссылку на игру или загрузи файл игры (до 400 МБ)");
+    if (!url && !gameFile) return toast("Дай ссылку, загрузи файл игры (до 600 МБ) или напиши HTML-код игры");
     const submitBtn = e.target.querySelector('button[type="submit"]');
     if (submitBtn) submitBtn.disabled = true;
     try {
-      if (gameFile) {
+      if (gameFile && !code) {
         const wrap = el("uploadProgressWrap"), bar = el("uploadProgress"), txt = el("uploadProgressText");
         wrap.hidden = false; bar.value = 0;
         txt.textContent = "Загружаю файл " + fmtSize(gameFile.size) + "… Не закрывай страницу, большой файл может грузиться долго.";
@@ -1070,5 +1124,5 @@ async function adminAct(act, id) {
 
 window.addEventListener("load", () => setTimeout(init, 0));
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a70949748edb9fcf',t:'MTc5ODM4NDU5Mg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a70949748edb9fcf',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a70974666f04af9c',t:'MTc5ODM4NjM1MQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a70974666f04af9c',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
