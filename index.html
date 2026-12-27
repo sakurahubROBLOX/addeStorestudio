@@ -159,11 +159,15 @@
         <input id="fCoverUrl" type="url" placeholder="https://.../cover.jpg" style="margin-top:6px">
       </div>
       <div class="field">
-        <label>Ссылка на игру</label>
-        <input id="fGameUrl" type="url" placeholder="https://.../game.html">
-        <div class="hint">Или загрузи .html файл игры (до 1.5 МБ):</div>
-        <input id="fGameFile" type="file" accept=".html,text/html" style="margin-top:6px">
+        <label>Ссылка на игру или файл игры</label>
+        <input id="fGameUrl" type="url" placeholder="https://.../game.html или https://.../game.exe">
+        <div class="hint">Или загрузи файл: .html до 1.5 МБ — играется прямо на сайте; .exe, .zip, .apk и другие — до 400 МБ, файл уйдёт в хранилище, а игроки смогут его скачать. Большой файл грузится долго — не закрывай страницу во время загрузки.</div>
+        <input id="fGameFile" type="file" accept=".html,.htm,.exe,.zip,.rar,.7z,.apk,.msi,.dmg,text/html" style="margin-top:6px">
         <div class="hint" id="fGameFileName"></div>
+        <div id="uploadProgressWrap" hidden style="margin-top:8px">
+          <div class="hint" id="uploadProgressText"></div>
+          <progress id="uploadProgress" max="100" value="0" style="width:100%;height:18px"></progress>
+        </div>
       </div>
       <button class="btn primary" type="submit" style="width:100%">Отправить на проверку</button>
       <p class="hint" style="margin-top:10px">Игра попадёт в админ-панель. После проверки она появится в магазине.</p>
@@ -222,6 +226,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // =====================================================================
 //  ВСТАВЬ СЮДА СВОИ КЛЮЧИ (иначе сайт не подключится к базе):
@@ -264,6 +269,11 @@ let games = {};          // id -> game
 let users = {};          // uid -> user
 let coverData = "";      // загруженная картинка (dataURL)
 let gameDataUrl = "";    // загруженная .html игра (dataURL)
+let gameFile = null;     // выбранный файл игры для Storage (.exe/.zip/большой файл)
+let storage = null;      // Firebase Storage — файлы игр до 400 МБ
+const MAX_FILE_BYTES = 400 * 1024 * 1024;
+const MAX_INLINE_HTML = 1500000;
+const FILE_EXTS = ["exe", "zip", "rar", "7z", "apk", "msi", "dmg", "iso"];
 let pendingName = "";
 
 
@@ -279,6 +289,122 @@ function authorVerified(g) {
 function authorName(g) {
   const u = users[g.authorUid];
   return g.authorName || (u && u.name) || "Игрок";
+}
+
+
+function fmtSize(bytes) {
+  bytes = Number(bytes) || 0;
+  const mb = bytes / (1024 * 1024);
+  if (mb >= 1) return mb.toFixed(mb >= 10 ? 0 : 1) + " МБ";
+  return Math.round(bytes / 1024) + " КБ";
+}
+function extOf(nameOrUrl) {
+  const clean = String(nameOrUrl || "").split(/[?#]/)[0];
+  const m = clean.match(/\.([A-Za-z0-9]+)$/);
+  return m ? m[1].toLowerCase() : "";
+}
+function isDownloadGame(g) {
+  if (!g) return false;
+  const e = extOf(g.fileName || "") || extOf(g.url || "");
+  return FILE_EXTS.indexOf(e) !== -1;
+}
+function uploadGameFile(file, onProgress) {
+  return new Promise((resolve, reject) => {
+    if (!storage) {
+      reject(new Error("Хранилище Storage не включено или не загрузилось. Включи Firebase Storage в консоли (раздел Storage) или дай прямую ссылку на файл."));
+      return;
+    }
+    const safe = String(file.name || "game").replace(/[^\w.\-]+/g, "_");
+    const path = "games/" + me.uid + "/" + Date.now() + "_" + safe;
+    const ref = storage.ref(path);
+    const task = ref.put(file);
+    task.on("state_changed",
+      (snap) => { if (onProgress) onProgress(snap.bytesTransferred, snap.totalBytes); },
+      reject,
+      async () => {
+        try { resolve({ url: await ref.getDownloadURL(), path: path }); }
+        catch (e) { reject(e); }
+      });
+  });
+}
+function downloadGame(id) {
+  if (offline) { needOnline(); return; }
+  const g = getGame(id);
+  if (!g || !g.url) { toast("У этого файла нет ссылки"); return; }
+  try {
+    const p = db.ref("games/" + id + "/downloads").transaction((v) => (v || 0) + 1);
+    if (p && p.catch) p.catch(() => {});
+  } catch (e) {}
+  toast("Скачивание началось: " + (g.fileName || "файл игры"));
+  const a = document.createElement("a");
+  a.href = g.url;
+  if (g.fileName) a.download = g.fileName;
+  a.target = "_blank"; a.rel = "noopener";
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+async function reauthPassword(curPass) {
+  const u = auth.currentUser;
+  if (!u) throw new Error("Ты не вошёл в аккаунт");
+  const hasPass = (u.providerData || []).some((p) => p.providerId === "password");
+  if (!hasPass) throw new Error("PASSWORDLESS");
+  await u.reauthenticateWithCredential(new firebase.auth.EmailAuthProvider.credential(u.email, curPass || ""));
+}
+function pfFail(msgEl, err) {
+  const m = (err && err.message) || String(err || "");
+  if (m === "PASSWORDLESS") { msgEl.textContent = "У этого аккаунта нет пароля (вход через Google/GitHub) — пароль менять не нужно."; return; }
+  msgEl.textContent = authError(err);
+}
+async function saveProfileName() {
+  if (!needOnline() || !me) return;
+  const msg = el("pfMsg"); msg.className = "msg"; msg.textContent = "";
+  const name = el("pfName").value.trim();
+  if (name.length < 2) { msg.textContent = "Имя: минимум 2 символа."; return; }
+  try {
+    await db.ref("users/" + me.uid).update({ name: name });
+    try { if (auth.currentUser) await auth.currentUser.updateProfile({ displayName: name }); } catch (e) {}
+    me.name = name;
+    await Promise.all(Object.keys(games).filter((id) => games[id].authorUid === me.uid)
+      .map((id) => db.ref("games/" + id).update({ authorName: name }).catch(() => {})));
+    updateHeader();
+    await loadData();
+    msg.className = "msg ok"; msg.textContent = "Имя сохранено!";
+    toast("Имя изменено на «" + name + "»");
+  } catch (err) { pfFail(msg, err); }
+}
+async function changePassword() {
+  if (!needOnline() || !me) return;
+  const msg = el("pfPassMsg"); msg.className = "msg"; msg.textContent = "";
+  const nw = el("pfNewPass").value, nw2 = el("pfNewPass2").value;
+  if (nw.length < 6) { msg.textContent = "Новый пароль: минимум 6 символов."; return; }
+  if (nw !== nw2) { msg.textContent = "Новые пароли не совпадают."; return; }
+  try {
+    await reauthPassword(el("pfCurPass").value);
+    await auth.currentUser.updatePassword(nw);
+    el("pfCurPass").value = ""; el("pfNewPass").value = ""; el("pfNewPass2").value = "";
+    msg.className = "msg ok"; msg.textContent = "Пароль изменён! В следующий раз входи с новым паролем.";
+    toast("Пароль изменён");
+  } catch (err) { pfFail(msg, err); }
+}
+async function deleteAccount() {
+  if (!needOnline() || !me) return;
+  const msg = el("pfDelMsg"); msg.className = "msg"; msg.textContent = "";
+  if (!confirm("Удалить аккаунт навсегда? Твои игры тоже будут удалены. Это нельзя отменить.")) return;
+  try {
+    const u = auth.currentUser;
+    if (!u) throw new Error("Ты не вошёл в аккаунт");
+    const hasPass = (u.providerData || []).some((p) => p.providerId === "password");
+    if (hasPass) await reauthPassword(el("pfDelPass").value);
+    const uid = me.uid;
+    const myIds = Object.keys(games).filter((id) => games[id].authorUid === uid);
+    await Promise.all(myIds.map(async (id) => {
+      try { if (storage && games[id].storagePath) await storage.ref(games[id].storagePath).delete(); } catch (e) {}
+      try { await db.ref("games/" + id).remove(); } catch (e) {}
+    }));
+    await db.ref("users/" + uid).remove();
+    await u.delete();
+    me = null; updateHeader(); location.hash = "#/"; toast("Аккаунт удалён");
+  } catch (err) { pfFail(msg, err); }
 }
 
 // ------------------------------------------------------------------ views
@@ -335,8 +461,8 @@ function renderStore(filter) {
       coverHtml(g) +
       '<div class="card-body"><h3>' + esc(g.title) + "</h3>" +
       '<p class="author">' + esc(authorName(g)) + (authorVerified(g) ? badgeSvg(16) : "") + "</p>" +
-      '<div class="card-foot"><span class="likes">♥ ' + esc(g.likes || 0) + '</span>' +
-      '<button class="btn small primary" data-play="' + esc(g.id) + '">Играть</button></div></div></article>'
+      '<div class="card-foot"><span class="likes">♥ ' + esc(g.likes || 0) + (isDownloadGame(g) ? ' · ⬇ ' + esc(g.downloads || 0) : '') + '</span>' +
+      '<button class="btn small primary" data-play="' + esc(g.id) + '">' + (isDownloadGame(g) ? "Скачать" : "Играть") + "</button></div></div></article>"
   ).join("");
   el("storeEmpty").hidden = list.length > 0;
   el("storeEmpty").textContent = q ? "По запросу ничего не нашлось." : "Игр пока нет. Выложи первую!";
@@ -357,8 +483,9 @@ function renderGame(id) {
     "<h1>" + esc(g.title) + "</h1>" +
     '<p class="author">' + esc(authorName(g)) + (authorVerified(g) ? badgeSvg(20) : "") + " " + chip + "</p>" +
     '<p class="desc">' + esc(g.desc || "") + "</p>" +
+    (isDownloadGame(g) ? '<p class="author">📁 Файл: ' + esc(g.fileName || "игра") + (g.fileSize ? " · " + fmtSize(g.fileSize) : "") + " · скачиваний: " + esc(g.downloads || 0) + "<br>Такой файл не запускается в браузере — нажми «Скачать файл» и открой его на компьютере.</p>" : "") +
     '<div class="game-actions">' +
-      '<button class="btn primary" data-play="' + esc(g.id) + '">Играть</button>' +
+      '<button class="btn primary" data-play="' + esc(g.id) + '">' + (isDownloadGame(g) ? "⬇ Скачать файл" : "Играть") + "</button>" +
       '<button class="btn" data-like="' + esc(g.id) + '">♥ ' + esc(g.likes || 0) + " нравится</button>" +
       '<a class="btn ghost" href="#/">← В магазин</a>' +
     "</div>";
@@ -368,6 +495,7 @@ function renderGame(id) {
 function playGame(id) {
   if (offline) { needOnline(); return; }
   const g = getGame(id); if (!g || !g.url) { toast("У этой игры нет ссылки"); return; }
+  if (isDownloadGame(g)) { downloadGame(id); return; }
   if (String(g.url).indexOf("data:") === 0) {
     try {
       const bin = atob(String(g.url).split(",")[1]);
@@ -412,8 +540,27 @@ function renderProfile() {
         '<button class="btn small" data-open="' + esc(g.id) + '">Открыть</button>' +
         '<button class="btn small danger" data-delgame="' + esc(g.id) + '">Удалить</button>' +
       "</div>").join("")
+
       : '<p class="empty">У тебя пока нет игр. Нажми «Выложить игру»!</p>');
+  box.innerHTML += `
+    <h3 style="margin:26px 0 12px">Настройки аккаунта</h3>
+    <div class="form-box" style="text-align:left;margin-bottom:14px"><h2>Сменить имя</h2>
+      <div class="field"><label>Имя игрока</label><input id="pfName" type="text" maxlength="30" value="${esc(me.name || "")}"></div>
+      <button class="btn primary" id="pfSaveName" type="button">Сохранить имя</button><div class="msg" id="pfMsg"></div></div>
+    <div class="form-box" style="text-align:left;margin-bottom:14px"><h2>Сменить пароль</h2>
+      <p class="hint" style="margin-bottom:10px">Сначала укажи старый пароль, потом новый. Если вход был через Google/GitHub — пароля у аккаунта нет, этот блок не нужен.</p>
+      <div class="field"><label>Старый пароль</label><input id="pfCurPass" type="password" autocomplete="current-password"></div>
+      <div class="field"><label>Новый пароль</label><input id="pfNewPass" type="password" autocomplete="new-password"></div>
+      <div class="field"><label>Новый пароль ещё раз</label><input id="pfNewPass2" type="password" autocomplete="new-password"></div>
+      <button class="btn primary" id="pfChangePass" type="button">Сменить пароль</button><div class="msg" id="pfPassMsg"></div></div>
+    <div class="form-box" style="text-align:left"><h2>Удалить аккаунт</h2>
+      <p class="hint" style="margin-bottom:10px">Аккаунт и все твои игры будут удалены навсегда. Это нельзя отменить.</p>
+      <div class="field"><label>Твой пароль (для подтверждения)</label><input id="pfDelPass" type="password" autocomplete="current-password"></div>
+      <button class="btn danger" id="pfDelete" type="button">Удалить аккаунт навсегда</button><div class="msg" id="pfDelMsg"></div></div>`;
   el("btnLogout2").onclick = logout;
+  el("pfSaveName").onclick = saveProfileName;
+  el("pfChangePass").onclick = changePassword;
+  el("pfDelete").onclick = deleteAccount;
 }
 
 // ------------------------------------------------------------------ admin
@@ -431,7 +578,7 @@ function renderAdmin() {
     '<div class="admin-item">' +
       (g.cover ? '<img class="thumb" src="' + esc(g.cover) + '" alt="">' : "") +
       '<div class="grow"><b>' + esc(g.title) + "</b>" + (authorVerified(g) ? badgeSvg(16) : "") +
-      '<div class="sub">' + esc(authorName(g)) + " · " + esc(g.desc || "").slice(0, 90) + "</div></div>" +
+      '<div class="sub">' + esc(authorName(g)) + " · " + esc(g.desc || "").slice(0, 90) + (isDownloadGame(g) ? "<br>📁 " + esc(g.fileName || "файл игры") + (g.fileSize ? " · " + fmtSize(g.fileSize) : "") + " · ⬇ " + esc(g.downloads || 0) : "") + "</div></div>" +
       '<div class="admin-actions">' + acts + "</div></div>";
   const userRow = (uid, u) => {
     const prov = { "google.com": "Google", "github.com": "GitHub", password: "Почта" }[u.provider] || u.provider || "Почта";
@@ -475,6 +622,7 @@ function authError(e) {
     "auth/email-already-in-use": "Такая почта уже занята. Войди вместо регистрации.",
     "auth/invalid-email": "Неверный адрес почты.",
     "auth/weak-password": "Пароль слишком короткий — нужно минимум 6 символов.",
+    "auth/requires-recent-login": "Firebase требует свежий вход. Выйди и войди снова, а потом сразу повтори действие.",
     "auth/wrong-password": "Неверная почта или пароль.",
     "auth/user-not-found": "Неверная почта или пароль.",
     "auth/invalid-credential": "Неверная почта или пароль.",
@@ -498,7 +646,7 @@ function ensureUserRecord(u) {
   return ref.once("value").then((snap) => {
     const isAdminMail = u.email === ADMIN_EMAIL;
     if (snap.exists()) {
-      me = snap.val();
+      me = snap.val(); me.uid = u.uid;
       if (isAdminMail && !me.admin) { me.admin = true; me.verified = true; ref.update({ admin: true, verified: true }); }
       return me;
     }
@@ -506,7 +654,7 @@ function ensureUserRecord(u) {
     me = {
       name: u.displayName || pendingName || (u.email ? u.email.split("@")[0] : "Игрок"),
       email: u.email || "", provider: prov,
-      verified: !!isAdminMail, admin: !!isAdminMail, banned: false,
+      verified: !!isAdminMail, admin: !!isAdminMail, banned: false, uid: u.uid,
       createdAt: Date.now()
     };
     pendingName = "";
@@ -590,6 +738,7 @@ function startFirebase() {
   try {
     firebase.initializeApp(loadConfig());
     auth = firebase.auth(); db = firebase.database();
+    try { storage = firebase.storage ? firebase.storage() : null; } catch (e) { storage = null; }
     offline = false;
   } catch (e) { console.error(e); startOffline(); route(); toast("Ошибка подключения: " + String((e && e.message) || e).slice(0, 140)); return; }
   auth.onAuthStateChanged(async (u) => {
@@ -610,7 +759,7 @@ function loadSdkFallback() {
     "https://cdnjs.cloudflare.com/ajax/libs/firebase/10.12.2/",
     "https://cdn.jsdelivr.net/npm/firebase@10.12.2/"
   ];
-  const files = ["firebase-app-compat.min.js", "firebase-auth-compat.min.js", "firebase-database-compat.min.js"];
+  const files = ["firebase-app-compat.min.js", "firebase-auth-compat.min.js", "firebase-database-compat.min.js", "firebase-storage-compat.min.js"];
   const loadOne = (src) => new Promise((resolve) => {
     const sc = document.createElement("script");
     let done = false;
@@ -696,11 +845,25 @@ function bindUi() {
     if (v) { prev.src = v; prev.style.display = "block"; } else if (!coverData) prev.style.display = "none";
   });
   el("fGameFile").addEventListener("change", (e) => {
-    const f = e.target.files && e.target.files[0]; if (!f) return;
-    if (f.size > 1500000) { toast("Файл слишком большой (максимум 1.5 МБ) — дай ссылку на игру"); e.target.value = ""; return; }
-    const rd = new FileReader();
-    rd.onload = () => { gameDataUrl = rd.result; el("fGameFileName").textContent = "Файл игры: " + f.name; };
-    rd.readAsDataURL(f);
+    const f = e.target.files && e.target.files[0];
+    gameFile = null; gameDataUrl = "";
+    if (!f) { el("fGameFileName").textContent = ""; return; }
+    if (f.size > MAX_FILE_BYTES) { toast("Файл слишком большой: " + fmtSize(f.size) + ". Максимум 400 МБ — или дай прямую ссылку на файл"); e.target.value = ""; return; }
+    const ext = extOf(f.name);
+    if (ext === "html" || ext === "htm") {
+      if (f.size > MAX_INLINE_HTML) {
+        gameFile = f;
+        el("fGameFileName").textContent = "Файл игры: " + f.name + " (" + fmtSize(f.size) + ") — большой .html, загрузится в хранилище";
+      } else {
+        const rd = new FileReader();
+        rd.onload = () => { gameDataUrl = rd.result; el("fGameFileName").textContent = "Файл игры: " + f.name + " (" + fmtSize(f.size) + ") — играется прямо на сайте"; };
+        rd.onerror = () => toast("Не получилось прочитать файл");
+        rd.readAsDataURL(f);
+      }
+    } else {
+      gameFile = f;
+      el("fGameFileName").textContent = "Файл игры: " + f.name + " (" + fmtSize(f.size) + ") — загрузится в хранилище (до 400 МБ, может занять время)";
+    }
   });
 
   el("publishForm").addEventListener("submit", async (e) => {
@@ -709,23 +872,46 @@ function bindUi() {
     const title = el("fTitle").value.trim();
     const desc = el("fDesc").value.trim();
     const cover = coverData || el("fCoverUrl").value.trim();
-    const url = gameDataUrl || el("fGameUrl").value.trim();
+    let url = gameDataUrl || el("fGameUrl").value.trim();
+    const fileName = gameFile ? gameFile.name : "";
+    const fileSize = gameFile ? gameFile.size : 0;
+    let storagePath = "";
     if (title.length < 2) return toast("Напиши название игры");
     if (!cover) return toast("Добавь картинку игры");
-    if (!url) return toast("Дай ссылку на игру или загрузи .html файл");
+    if (!url && !gameFile) return toast("Дай ссылку на игру или загрузи файл игры (до 400 МБ)");
+    const submitBtn = e.target.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
     try {
+      if (gameFile) {
+        const wrap = el("uploadProgressWrap"), bar = el("uploadProgress"), txt = el("uploadProgressText");
+        wrap.hidden = false; bar.value = 0;
+        txt.textContent = "Загружаю файл " + fmtSize(gameFile.size) + "… Не закрывай страницу, большой файл может грузиться долго.";
+        const up = await uploadGameFile(gameFile, (done, total) => {
+          const pct = total ? Math.round((done / total) * 100) : 0;
+          bar.value = pct;
+          txt.textContent = "Загружаю: " + fmtSize(done) + " из " + fmtSize(total) + " (" + pct + "%). Не закрывай страницу…";
+        });
+        url = up.url; storagePath = up.path;
+        txt.textContent = "Файл загружен! Создаю игру…";
+      }
       const ref = db.ref("games").push();
       await ref.set({
-        title, desc, cover, url,
+        title, desc, cover, url, fileName, fileSize, storagePath, downloads: 0,
         authorUid: me.uid, authorName: me.name,
         status: "pending", rejectReason: "", likes: 0, createdAt: Date.now()
       });
       toast("Игра отправлена на проверку!");
-      e.target.reset(); coverData = ""; gameDataUrl = "";
+      e.target.reset(); coverData = ""; gameDataUrl = ""; gameFile = null;
+      el("uploadProgressWrap").hidden = true;
       el("fCoverPrev").style.display = "none"; el("fGameFileName").textContent = "";
       await loadData();
       location.hash = "#/profile";
-    } catch (err) { toast("Ошибка: " + ((err && err.message) || "").slice(0, 120)); }
+    } catch (err) {
+      const m = String((err && err.message) || err || "");
+      toast(m.indexOf("storage") !== -1 || m.indexOf("Storage") !== -1 || m.indexOf("Хранилище") !== -1
+        ? ("Не загрузился файл: " + m).slice(0, 220)
+        : ("Ошибка: " + m).slice(0, 160));
+    } finally { if (submitBtn) submitBtn.disabled = false; }
   });
 }
 
@@ -741,6 +927,7 @@ async function deleteGame(id) {
   if (!g) return;
   if (!(me.admin || g.authorUid === me.uid)) return;
   if (!confirm("Удалить игру «" + g.title + "»?")) return;
+  try { if (storage && g.storagePath) await storage.ref(g.storagePath).delete(); } catch (e) {}
   await db.ref("games/" + id).remove();
   toast("Игра удалена");
   await loadData();
@@ -780,5 +967,5 @@ async function adminAct(act, id) {
 
 window.addEventListener("load", () => setTimeout(init, 0));
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a708e1f94c7d29d3',t:'MTc5ODM4MDM1Mw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a708e1f94c7d29d3',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a708f97a9e900b77',t:'MTc5ODM4MTMxNg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a708f97a9e900b77',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
