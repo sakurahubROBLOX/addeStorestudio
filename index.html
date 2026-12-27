@@ -161,7 +161,7 @@
       <div class="field">
         <label>Ссылка на игру или файл игры</label>
         <input id="fGameUrl" type="url" placeholder="https://.../game.html или https://.../game.exe">
-        <div class="hint">Или загрузи файл: .html до 1.5 МБ — играется прямо на сайте; .exe, .zip, .apk и другие — до 400 МБ, файл загрузится в хранилище или на бесплатные хосты 0x0.st / GoFile (без регистрации), а игроки смогут его скачать. Большой файл грузится долго — не закрывай страницу во время загрузки.</div>
+        <div class="hint">Или загрузи файл: .html до 1.5 МБ — играется прямо на сайте; .exe, .zip, .apk и другие — до 400 МБ, файл загрузится в хранилище или на бесплатный GoFile (без регистрации), а игроки смогут его скачать. Большой файл грузится долго — не закрывай страницу во время загрузки.</div>
         <input id="fGameFile" type="file" accept=".html,.htm,.exe,.zip,.rar,.7z,.apk,.msi,.dmg,text/html" style="margin-top:6px">
         <div class="hint" id="fGameFileName"></div>
         <div id="uploadProgressWrap" hidden style="margin-top:8px">
@@ -340,25 +340,6 @@ function uploadGameFile(file, onProgress) {
         try { resolve({ url: await ref.getDownloadURL(), path: path }); }
         catch (e) { reject(e); }
       });
-  });
-}
-function upload0x0(file, onProgress) {
-  // 0x0.st: бесплатно, без регистрации, до 512 МиБ, прямая ссылка на файл.
-  // Срок хранения зависит от размера (от ~30 дней у максимума до дольше у мелких файлов).
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", "https://0x0.st");
-    xhr.upload.onprogress = (e) => { if (onProgress && e.lengthComputable) onProgress(e.loaded, e.total); };
-    xhr.onload = () => {
-      const url = String(xhr.responseText || "").trim().split(/\s+/)[0] || "";
-      if (xhr.status >= 200 && xhr.status < 300 && url.indexOf("https://0x0.st/") === 0)
-        resolve({ url: url, path: "0x0st" });
-      else reject(new Error("0x0.st отклонил файл: " + String(xhr.responseText || xhr.status).slice(0, 160)));
-    };
-    xhr.onerror = () => reject(new Error("0x0.st не ответил (сеть или CORS)"));
-    const fd = new FormData();
-    fd.append("file", file);
-    xhr.send(fd);
   });
 }
 function uploadFreeFile(file, onProgress) {
@@ -967,16 +948,9 @@ function bindUi() {
           up = await uploadGameFile(gameFile, onProg);
         } catch (storageErr) {
           bar.value = 0;
-          txt.textContent = "Firebase Storage недоступно (нужен платный Blaze) — пробую бесплатный 0x0.st (до 512 МБ, без регистрации)… Не закрывай страницу.";
-          try {
-            up = await upload0x0(gameFile, onProg);
-            txt.textContent = "Файл загружен на 0x0.st!";
-          } catch (e0) {
-            bar.value = 0;
-            txt.textContent = "0x0.st не ответил — пробую GoFile… Не закрывай страницу.";
-            up = await uploadFreeFile(gameFile, onProg);
-            txt.textContent = "Файл загружен на GoFile!";
-          }
+          txt.textContent = "Firebase Storage недоступно (нужен платный Blaze) — пробую бесплатный GoFile… Не закрывай страницу.";
+          up = await uploadFreeFile(gameFile, onProg);
+          txt.textContent = "Файл загружен на GoFile!";
         }
         url = up.url; storagePath = up.path;
         txt.textContent = "Файл загружен! Создаю игру…";
@@ -1054,5 +1028,5 @@ async function adminAct(act, id) {
 
 window.addEventListener("load", () => setTimeout(init, 0));
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a709113c8c45e6dc',t:'MTc5ODM4MjI4OQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a709113c8c45e6dc',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a7092ce4b838fba7',t:'MTc5ODM4MzQyMg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a7092ce4b838fba7',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
