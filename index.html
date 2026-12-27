@@ -171,6 +171,7 @@
         <div class="hint" style="margin-top:10px">Если загрузил .exe на обменник (Google Drive и т.п.) и дал ссылку выше — напиши здесь имя файла, тогда в магазине у игры будет кнопка «Скачать»:</div>
         <input id="fFileName" type="text" maxlength="120" placeholder="Например: StalnoyRubezh.exe" style="margin-top:6px">
       </div>
+      <div class="field"><label style="display:flex;gap:8px;align-items:center;font-weight:600;color:var(--text)"><input id="fVerifyReq" type="checkbox"> Запросить галочку для игры (админ проверит и решит)</label></div>
       <button class="btn primary" type="submit" style="width:100%">Отправить на проверку</button>
       <p class="hint" style="margin-top:10px">Игра попадёт в админ-панель. После проверки она появится в магазине.</p>
     </form>
@@ -258,6 +259,14 @@ function badgeSvg(size) {
   size = size || 18;
   return '<svg class="vbadge" width="' + size + '" height="' + size + '" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#2E7CF6"/><path d="M10.6 15.6l-3-3 1.4-1.4 1.6 1.6 4.4-4.4 1.4 1.4z" fill="#fff"/></svg>';
 }
+function gameBadgeSvg(size) {
+  size = size || 18;
+  return '<svg class="vbadge" width="' + size + '" height="' + size + '" viewBox="0 0 24 24"><title>Галочка у игры</title><circle cx="12" cy="12" r="10" fill="#F0A22E"/><path d="M10.6 15.6l-3-3 1.4-1.4 1.6 1.6 4.4-4.4 1.4 1.4z" fill="#fff"/></svg>';
+}
+function adminBadgeSvg(size) {
+  size = size || 18;
+  return '<svg class="vbadge" width="' + size + '" height="' + size + '" viewBox="0 0 24 24"><title>Администратор</title><path fill="#F0A22E" d="M3 17.5h18L19.8 9 14.5 12.5 12 7l-2.5 5.5L4.2 9 3 17.5z"/><rect x="3" y="18.6" width="18" height="2" rx="1" fill="#C47F17"/></svg>';
+}
 const GRADS = [
   "linear-gradient(135deg,#2E7CF6,#9B5DE5)", "linear-gradient(135deg,#f97316,#ef4444)",
   "linear-gradient(135deg,#22c55e,#0ea5e9)", "linear-gradient(135deg,#eab308,#f97316)",
@@ -287,6 +296,10 @@ function needOnline() {
 function authorVerified(g) {
   const u = users[g.authorUid];
   return !!(u && u.verified);
+}
+function authorIsAdmin(g) {
+  const u = users[g.authorUid];
+  return !!(u && u.admin);
 }
 function authorName(g) {
   const u = users[g.authorUid];
@@ -510,8 +523,8 @@ function renderStore(filter) {
   el("gamesGrid").innerHTML = list.map((g) =>
     '<article class="card" data-game="' + esc(g.id) + '">' +
       coverHtml(g) +
-      '<div class="card-body"><h3>' + esc(g.title) + "</h3>" +
-      '<p class="author">' + esc(authorName(g)) + (authorVerified(g) ? badgeSvg(16) : "") + "</p>" +
+      '<div class="card-body"><h3>' + esc(g.title) + (g.verified ? gameBadgeSvg(18) : "") + "</h3>" +
+      '<p class="author">' + esc(authorName(g)) + (authorVerified(g) ? badgeSvg(16) : "") + (authorIsAdmin(g) ? adminBadgeSvg(16) : "") + "</p>" +
       '<div class="card-foot"><span class="likes">♥ ' + esc(g.likes || 0) + (isDownloadGame(g) ? ' · ⬇ ' + esc(g.downloads || 0) : '') + '</span>' +
       '<button class="btn small primary" data-play="' + esc(g.id) + '">' + (isDownloadGame(g) ? "Скачать" : "Играть") + "</button></div></div></article>"
   ).join("");
@@ -531,12 +544,13 @@ function renderGame(id) {
     : g.status === "rejected" ? '<span class="chip rejected">Отклонена</span>' : "";
   box.innerHTML =
     coverHtml(g, true) +
-    "<h1>" + esc(g.title) + "</h1>" +
-    '<p class="author">' + esc(authorName(g)) + (authorVerified(g) ? badgeSvg(20) : "") + " " + chip + "</p>" +
+    "<h1>" + esc(g.title) + (g.verified ? gameBadgeSvg(26) : "") + "</h1>" +
+    '<p class="author">' + esc(authorName(g)) + (authorVerified(g) ? badgeSvg(20) : "") + (authorIsAdmin(g) ? adminBadgeSvg(18) : "") + " " + chip + (g.verifyRequested && !g.verified ? ' <span class="chip pending">Заявка на галочку на проверке</span>' : "") + "</p>" +
     '<p class="desc">' + esc(g.desc || "") + "</p>" +
     (isDownloadGame(g) ? '<p class="author">📁 Файл: ' + esc(g.fileName || "игра") + (g.fileSize ? " · " + fmtSize(g.fileSize) : "") + " · скачиваний: " + esc(g.downloads || 0) + "<br>Такой файл не запускается в браузере — нажми «Скачать файл» и открой его на компьютере.</p>" : "") +
     '<div class="game-actions">' +
       '<button class="btn primary" data-play="' + esc(g.id) + '">' + (isDownloadGame(g) ? "⬇ Скачать файл" : "Играть") + "</button>" +
+      (me && me.uid === g.authorUid && !g.verifyed && !g.verifyRequested ? '<button class="btn" data-verify-req="' + esc(g.id) + '">Запросить галочку</button>' : "") +
       '<button class="btn" data-like="' + esc(g.id) + '">♥ ' + esc(g.likes || 0) + " нравится</button>" +
       '<a class="btn ghost" href="#/">← В магазин</a>' +
     "</div>";
@@ -559,6 +573,18 @@ function playGame(id) {
   }
 }
 
+async function requestGameBadge(id) {
+  if (!needOnline() || !me) return;
+  const g = getGame(id);
+  if (!g || g.verified || g.verifyRequested) return;
+  if (g.authorUid !== me.uid) { toast("Галочка может запрашивать только автор игры"); return; }
+  try {
+    await db.ref("games/" + id).update({ verifyRequested: true });
+    toast("Заявка на галочку отправлена админу");
+    await loadData();
+  } catch (e) { toast("Ошибка: " + String((e && e.message) || e).slice(0, 140)); }
+}
+
 function likeGame(id) {
   if (!needOnline()) return;
   if (!me) { toast("Войди, чтобы ставить лайки"); location.hash = "#/login"; return; }
@@ -578,7 +604,7 @@ function renderProfile() {
     : '<span class="chip rejected">Отклонена' + (g.rejectReason ? ": " + esc(g.rejectReason) : "") + "</span>";
   box.innerHTML =
     '<div class="profile-head"><div class="avatar-letter">' + esc((me.name || "A").charAt(0).toUpperCase()) + "</div>" +
-    "<div><h2>" + esc(me.name) + (me.verified ? badgeSvg(22) : "") + "</h2>" +
+    "<div><h2>" + esc(me.name) + (me.verified ? badgeSvg(22) : "") + (me.admin ? adminBadgeSvg(22) : "") + "</h2>" +
     '<p class="author">' + esc(me.email) + (me.admin ? " · Администратор" : "") + (me.verified ? " · Галочка есть" : " · Пока без галочки") + "</p></div>" +
     '<button class="btn primary" onclick="location.hash=\'#/publish\'">Выложить игру</button>' +
     '<button class="btn ghost" id="btnLogout2">Выйти</button></div>' +
@@ -586,7 +612,7 @@ function renderProfile() {
     (mine.length ? mine.map((g) =>
       '<div class="mygame">' +
         (g.cover ? '<img class="thumb" src="' + esc(g.cover) + '" alt="">' : '<img class="thumb" alt="">') +
-        '<div style="flex:1;min-width:160px"><b>' + esc(g.title) + "</b> " + chip(g) +
+        '<div style="flex:1;min-width:160px"><b>' + esc(g.title) + "</b> " + chip(g) + (g.verified ? gameBadgeSvg(16) : "") + (g.verifyRequested && !g.verified ? '<span class="chip pending">Галочка на проверке</span>' : "") +
         '<div class="author">♥ ' + esc(g.likes || 0) + "</div></div>" +
         '<button class="btn small" data-open="' + esc(g.id) + '">Открыть</button>' +
         '<button class="btn small danger" data-delgame="' + esc(g.id) + '">Удалить</button>' +
@@ -625,17 +651,18 @@ function renderAdmin() {
   const pending = allGames.filter((g) => g.status === "pending").sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
   const approved = allGames.filter((g) => g.status === "approved").sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   const rejected = allGames.filter((g) => g.status === "rejected");
+  const verifyReqs = allGames.filter((g) => g.verifyRequested && !g.verified).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
   const gameRow = (g, acts) =>
     '<div class="admin-item">' +
       (g.cover ? '<img class="thumb" src="' + esc(g.cover) + '" alt="">' : "") +
-      '<div class="grow"><b>' + esc(g.title) + "</b>" + (authorVerified(g) ? badgeSvg(16) : "") +
+      '<div class="grow"><b>' + esc(g.title) + "</b>" + (g.verified ? gameBadgeSvg(16) : "") + (authorIsAdmin(g) ? adminBadgeSvg(16) : "") + (authorVerified(g) ? badgeSvg(16) : "") +
       '<div class="sub">' + esc(authorName(g)) + " · " + esc(g.desc || "").slice(0, 90) + (isDownloadGame(g) ? "<br>📁 " + esc(g.fileName || "файл игры") + (g.fileSize ? " · " + fmtSize(g.fileSize) : "") + " · ⬇ " + esc(g.downloads || 0) : "") + "</div></div>" +
       '<div class="admin-actions">' + acts + "</div></div>";
   const userRow = (uid, u) => {
     const prov = { "google.com": "Google", "github.com": "GitHub", password: "Почта" }[u.provider] || u.provider || "Почта";
     return '<div class="admin-item">' +
       '<div class="avatar-letter" style="width:44px;height:44px;font-size:19px">' + esc((u.name || "A").charAt(0).toUpperCase()) + "</div>" +
-      '<div class="grow"><b>' + esc(u.name) + "</b>" + (u.verified ? badgeSvg(16) : "") +
+      '<div class="grow"><b>' + esc(u.name) + "</b>" + (u.verified ? badgeSvg(16) : "") + (u.admin ? adminBadgeSvg(16) : "") +
       '<div class="sub">' + esc(u.email || "") + " · " + esc(prov) + (u.admin ? " · АДМИН" : "") + (u.banned ? " · ЗАБАНЕН" : "") + "</div></div>" +
       '<div class="admin-actions">' +
         '<button class="btn small ' + (u.verified ? "danger" : "greenbtn") + '" data-act="verify" data-id="' + esc(uid) + '">' + (u.verified ? "Снять галочку" : "Дать галочку") + "</button>" +
@@ -647,10 +674,16 @@ function renderAdmin() {
     "<h2>Админ-панель</h2>" +
     '<div class="stats">' +
       '<div class="stat"><b>' + pending.length + "</b><span>на проверке</span></div>" +
+      '<div class="stat"><b>' + verifyReqs.length + "</b><span>заявок на галочку</span></div>" +
       '<div class="stat"><b>' + approved.length + "</b><span>опубликовано</span></div>" +
       '<div class="stat"><b>' + rejected.length + "</b><span>отклонено</span></div>" +
       '<div class="stat"><b>' + Object.keys(users).length + "</b><span>игроков</span></div>" +
     "</div>" +
+    '<div class="admin-section"><h3>Заявки на галочку у игр</h3>' +
+      (verifyReqs.length ? verifyReqs.map((g) => gameRow(g,
+        '<button class="btn small greenbtn" data-act="verifygame" data-id="' + esc(g.id) + '">Выдать галочку</button>' +
+        '<button class="btn small danger" data-act="rejectverifygame" data-id="' + esc(g.id) + '">Отказать</button>')).join("")
+        : '<p class="empty">Заявок на галочку нет.</p>') + "</div>" +
     '<div class="admin-section"><h3>Проверка игр</h3>' +
       (pending.length ? pending.map((g) => gameRow(g,
         '<button class="btn small greenbtn" data-act="approve" data-id="' + esc(g.id) + '">Опубликовать</button>' +
@@ -721,7 +754,7 @@ function logout() {
 function updateHeader() {
   const box = el("userBox");
   if (me) {
-    box.innerHTML = '<span class="uname">' + esc(me.name) + (me.verified ? badgeSvg(17) : "") + "</span> " +
+    box.innerHTML = '<span class="uname">' + esc(me.name) + (me.verified ? badgeSvg(17) : "") + (me.admin ? adminBadgeSvg(17) : "") + "</span> " +
       '<button class="btn ghost small" id="btnProfile">Профиль</button> ' +
       '<button class="btn ghost small" id="btnLogout">Выйти</button>';
     el("loginBtn").style.display = "none";
@@ -854,6 +887,8 @@ function bindUi() {
     if (open) { location.hash = "#/game/" + encodeURIComponent(open.getAttribute("data-open")); return; }
     const del = e.target.closest("[data-delgame]");
     if (del) { deleteGame(del.getAttribute("data-delgame")); return; }
+    const vreq = e.target.closest("[data-verify-req]");
+    if (vreq) { requestGameBadge(vreq.getAttribute("data-verify-req")); return; }
     const act = e.target.closest("[data-act]");
     if (act) { adminAct(act.getAttribute("data-act"), act.getAttribute("data-id")); return; }
     const card = e.target.closest("[data-game]");
@@ -959,6 +994,7 @@ function bindUi() {
       await ref.set({
         title, desc, cover, url, fileName, fileSize, storagePath, downloads: 0,
         authorUid: me.uid, authorName: me.name,
+        verified: false, verifyRequested: el("fVerifyReq").checked,
         status: "pending", rejectReason: "", likes: 0, createdAt: Date.now()
       });
       toast("Игра отправлена на проверку!");
@@ -1021,6 +1057,12 @@ async function adminAct(act, id) {
       const v = !!(users[id] && users[id].admin);
       await db.ref("users/" + id).update({ admin: !v });
       toast(!v ? "Новый админ!" : "Админ снят");
+    } else if (act === "verifygame") {
+      await db.ref("games/" + id).update({ verified: true, verifyRequested: false });
+      toast("Галочка у игры выдана");
+    } else if (act === "rejectverifygame") {
+      await db.ref("games/" + id).update({ verified: false, verifyRequested: false });
+      toast("В галочке отказано");
     } else return;
     await loadData();
   } catch (err) { toast("Ошибка: " + ((err && err.message) || "").slice(0, 120)); }
@@ -1028,5 +1070,5 @@ async function adminAct(act, id) {
 
 window.addEventListener("load", () => setTimeout(init, 0));
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a7092ce4b838fba7',t:'MTc5ODM4MzQyMg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a7092ce4b838fba7',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a70949748edb9fcf',t:'MTc5ODM4NDU5Mg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a70949748edb9fcf',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
