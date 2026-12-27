@@ -118,6 +118,16 @@
   .notfound h2 { font-size: 28px; margin-top: 14px; }
   .notfound p { color: var(--muted); margin: 12px auto 24px; max-width: 460px; line-height: 1.5; }
   .nf-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  .avatar-img { border: 1px solid var(--line); background: var(--card2); flex: none; }
+  .chat-box { display: flex; flex-direction: column; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 16px; max-height: 55vh; overflow-y: auto; margin-bottom: 12px; }
+  .msg-bubble { max-width: 75%; padding: 10px 14px; border-radius: 16px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+  .msg-bubble.mine { align-self: flex-end; background: linear-gradient(90deg, var(--accent), var(--accent2)); color: #fff; border-bottom-right-radius: 4px; }
+  .msg-bubble.theirs { align-self: flex-start; background: var(--card2); border-bottom-left-radius: 4px; }
+  .msg-time { display: block; font-size: 11px; opacity: .75; margin-top: 4px; text-align: right; }
+  .chat-input-row { display: flex; gap: 10px; }
+  .chat-input-row input { flex: 1; background: var(--card); border: 1px solid var(--line); color: var(--text); border-radius: 14px; padding: 12px 16px; font-size: 15px; outline: none; min-width: 0; }
+  .msg-row { cursor: pointer; }
+  .author-link:hover { text-decoration: underline; }
   .nf-path { display: inline-block; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 14px; font-size: 14px; word-break: break-all; }
 </style>
 </head>
@@ -127,6 +137,7 @@
   <nav>
     <a href="#/">Магазин</a>
     <a href="#/publish">Выложить игру</a>
+    <a href="#/messages">Сообщения</a>
   </nav>
   <div class="head-right">
     <span id="userBox"></span>
@@ -211,6 +222,9 @@
   </section>
 
   <section id="view-profile" hidden><div id="profileBox"></div></section>
+  <section id="view-user" hidden><div id="userProfileBox"></div></section>
+  <section id="view-messages" hidden><div id="messagesBox"></div></section>
+  <section id="view-chat" hidden><div id="chatBox"></div></section>
   <section id="view-admin" hidden><div id="adminBox"></div></section>
   <!-- ВСТРОЕННАЯ СТРАНИЦА 404: живёт прямо внутри этого HTML-файла.
        Показывается при неверном адресе после #/ (например #/blabla, #/404)
@@ -292,7 +306,9 @@ function gradFor(s) { let h = 0; s = String(s || "A"); for (let i = 0; i < s.len
 let offline = false;
 let me = null;           // {uid,name,email,verified,admin,provider}
 let games = {};          // id -> game
-let users = {};          // uid -> user
+let users = {};
+let chatsData = {};    // личные сообщения (privateMessages)
+let avatarData = "";     // выбранная картинка аватарки (dataURL)          // uid -> user
 let coverData = "";      // загруженная картинка (dataURL)
 let gameDataUrl = "";    // загруженная .html игра (dataURL)
 let gameFile = null;     // выбранный файл игры для Storage (.exe/.zip/большой файл)
@@ -329,6 +345,15 @@ function authorName(g) {
   const u = users[g.authorUid];
   return g.authorName || (u && u.name) || "Игрок";
 }
+function avatarHtml(user, size) {
+  size = size || 48;
+  if (user && user.avatar) {
+    return '<img class="avatar-img" src="' + esc(user.avatar) + '" alt="" style="width:' + size + 'px;height:' + size + 'px;border-radius:50%;object-fit:cover;vertical-align:middle">';
+  }
+  const letter = esc(((user && user.name) || "A").charAt(0).toUpperCase());
+  return '<div class="avatar-letter" style="width:' + size + 'px;height:' + size + 'px;font-size:' + Math.round(size * 0.42) + 'px;display:inline-flex;flex:none">' + letter + "</div>";
+}
+
 
 
 function fmtSize(bytes) {
@@ -443,6 +468,28 @@ function pfFail(msgEl, err) {
   if (m === "PASSWORDLESS") { msgEl.textContent = "У этого аккаунта нет пароля (вход через Google/GitHub) — пароль менять не нужно."; return; }
   msgEl.textContent = authError(err);
 }
+async function saveAvatar() {
+  if (!needOnline() || !me) return;
+  const msg = el("pfAvatarMsg"); msg.className = "msg"; msg.textContent = "";
+  const avatar = avatarData || el("pfAvatarUrl").value.trim();
+  if (!avatar) { msg.textContent = "Загрузи картинку или вставь ссылку на неё."; return; }
+  try {
+    await db.ref("users/" + me.uid).update({ avatar: avatar });
+    me.avatar = avatar; avatarData = "";
+    toast("Аватарка обновлена");
+    await loadData();
+  } catch (err) { msg.textContent = "Ошибка: " + String((err && err.message) || err).slice(0, 140); }
+}
+async function removeAvatar() {
+  if (!needOnline() || !me) return;
+  try {
+    await db.ref("users/" + me.uid).update({ avatar: "" });
+    me.avatar = ""; avatarData = "";
+    toast("Аватарка убрана");
+    await loadData();
+  } catch (err) { toast("Ошибка: " + String((err && err.message) || err).slice(0, 140)); }
+}
+
 async function saveProfileName() {
   if (!needOnline() || !me) return;
   const msg = el("pfMsg"); msg.className = "msg"; msg.textContent = "";
@@ -527,6 +574,9 @@ function route(noScroll) {
     if (!offline && !me) { location.hash = "#/login"; return; }
     renderProfile(); show("view-profile");
   }
+  else if (view === "user" && parts[1]) { if (renderUserProfile(decodeURIComponent(parts[1]))) show("view-user"); else show404(parts.join("/")); }
+  else if (view === "messages") { if (!offline && !me) { location.hash = "#/login"; return; } renderMessages(); show("view-messages"); }
+  else if (view === "chat" && parts[1]) { if (!offline && !me) { location.hash = "#/login"; return; } if (renderChat(decodeURIComponent(parts[1]))) show("view-chat"); else show404(parts.join("/")); }
   else if (view === "admin") { renderAdmin(); show("view-admin"); }
   else if (view === "") { renderStore(el("search").value); show("view-store"); }
   else { show404(parts.join("/") || view); }
@@ -553,7 +603,7 @@ function renderStore(filter) {
     '<article class="card" data-game="' + esc(g.id) + '">' +
       coverHtml(g) +
       '<div class="card-body"><h3>' + esc(g.title) + (g.verified ? gameBadgeSvg(18) : "") + (isHitGame(g) ? hitBadgeSvg(18) : "") + "</h3>" +
-      '<p class="author">' + esc(authorName(g)) + (authorVerified(g) ? badgeSvg(16) : "") + (authorIsAdmin(g) ? adminBadgeSvg(16) : "") + (authorIsPro(g) ? starBadgeSvg(16) : "") + "</p>" +
+      '<p class="author">' + (g.authorUid ? '<a href="#/user/' + encodeURIComponent(g.authorUid) + '" data-user="' + esc(g.authorUid) + '">' + esc(authorName(g)) + "</a>" : esc(authorName(g))) + (authorVerified(g) ? badgeSvg(16) : "") + (authorIsAdmin(g) ? adminBadgeSvg(16) : "") + (authorIsPro(g) ? starBadgeSvg(16) : "") + "</p>" +
       '<div class="card-foot"><span class="likes">♥ ' + esc(g.likes || 0) + (isDownloadGame(g) ? ' · ⬇ ' + esc(g.downloads || 0) + (g.fileSize ? ' · ' + fmtSize(g.fileSize) : '') : '') + '</span>' +
       '<button class="btn small primary" data-play="' + esc(g.id) + '">' + (isDownloadGame(g) ? "Скачать" : "Играть") + "</button></div></div></article>"
   ).join("");
@@ -574,7 +624,7 @@ function renderGame(id) {
   box.innerHTML =
     coverHtml(g, true) +
     "<h1>" + esc(g.title) + (g.verified ? gameBadgeSvg(26) : "") + (isHitGame(g) ? hitBadgeSvg(26) : "") + "</h1>" +
-    '<p class="author">' + esc(authorName(g)) + (authorVerified(g) ? badgeSvg(20) : "") + (authorIsAdmin(g) ? adminBadgeSvg(18) : "") + (authorIsPro(g) ? starBadgeSvg(18) : "") + " " + chip + (g.verifyRequested && !g.verified ? ' <span class="chip pending">Заявка на галочку на проверке</span>' : "") + "</p>" +
+    '<p class="author">' + (g.authorUid ? '<a href="#/user/' + encodeURIComponent(g.authorUid) + '" data-user="' + esc(g.authorUid) + '">' + esc(authorName(g)) + "</a>" : esc(authorName(g))) + (authorVerified(g) ? badgeSvg(20) : "") + (authorIsAdmin(g) ? adminBadgeSvg(18) : "") + (authorIsPro(g) ? starBadgeSvg(18) : "") + " " + chip + (g.verifyRequested && !g.verified ? ' <span class="chip pending">Заявка на галочку на проверке</span>' : "") + "</p>" +
     '<p class="desc">' + esc(g.desc || "") + "</p>" +
     (isDownloadGame(g) ? '<p class="author">📁 Файл: ' + esc(g.fileName || "игра") + (g.fileSize ? " · " + fmtSize(g.fileSize) : "") + " · скачиваний: " + esc(g.downloads || 0) + "<br>Такой файл не запускается в браузере — нажми «Скачать файл» и открой его на компьютере.</p>" : "") +
     '<div class="game-actions">' +
@@ -621,6 +671,147 @@ function likeGame(id) {
   ref.transaction((v) => (v || 0) + 1).then(() => loadData());
 }
 
+function fmtDate(ts) {
+  if (!ts) return "";
+  try { return new Date(ts).toLocaleDateString("ru-RU"); } catch (e) { return ""; }
+}
+function fmtTime(ts) {
+  if (!ts) return "";
+  try { return new Date(ts).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }); } catch (e) { return ""; }
+}
+function chatIdFor(a, b) { return [a, b].sort().join("_"); }
+function chatMessages(cid) {
+  const chat = (chatsData || {})[cid] || {};
+  const msgs = chat.messages || {};
+  return Object.keys(msgs).sort((x, y) => ((msgs[x].ts || 0) - (msgs[y].ts || 0)) || (x < y ? -1 : 1))
+    .map((id) => Object.assign({ id: id }, msgs[id]));
+}
+function chatListForMe() {
+  if (!me) return [];
+  const list = [];
+  Object.keys(chatsData || {}).forEach((cid) => {
+    const chat = chatsData[cid] || {};
+    const usersMap = chat.users || {};
+    const parts = Array.isArray(usersMap) ? usersMap : Object.keys(usersMap).filter((k) => usersMap[k]);
+    if (parts.indexOf(me.uid) === -1) return;
+    const otherUid = parts.find((u) => u !== me.uid);
+    if (!otherUid) return;
+    const msgs = chatMessages(cid);
+    const last = msgs.length ? msgs[msgs.length - 1] : null;
+    list.push({ chatId: cid, otherUid: otherUid, other: users[otherUid] || {}, last: last, lastTs: last ? (last.ts || 0) : 0 });
+  });
+  list.sort((a, b) => b.lastTs - a.lastTs);
+  return list;
+}
+function renderUserProfile(uid) {
+  const u = users[uid];
+  if (!u) return false;
+  if (me && uid === me.uid) { location.hash = "#/profile"; return true; }
+  const myGames = Object.keys(games).map((id) => Object.assign({ id: id }, games[id]))
+    .filter((g) => g.authorUid === uid && g.status === "approved")
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const likesSum = myGames.reduce((s, g) => s + (Number(g.likes) || 0), 0);
+  const dlSum = myGames.reduce((s, g) => s + (Number(g.downloads) || 0), 0);
+  const box = el("userProfileBox");
+  box.innerHTML =
+    '<div class="profile-head">' + avatarHtml(u, 64) +
+    "<div><h2>" + esc(u.name || "Игрок") + (u.verified ? badgeSvg(22) : "") + (u.admin ? adminBadgeSvg(22) : "") + (authorApprovedCount(uid) >= 5 ? starBadgeSvg(22) : "") + "</h2>" +
+    '<p class="author">' + (u.admin ? '<span class="chip approved">Администратор</span> ' : "") + (u.verified ? '<span class="chip approved">Галочка есть</span> ' : "") + (u.createdAt ? ("В магазине с " + fmtDate(u.createdAt)) : "") + "</p></div>" +
+    (me ? '<a class="btn primary" href="#/chat/' + encodeURIComponent(uid) + '">Написать сообщение</a>' : '<a class="btn primary" href="#/login">Войди, чтобы написать</a>') +
+    "</div>" +
+    '<div class="stats">' +
+      "<div class=\"stat\"><b>" + myGames.length + "</b><span>игр опубликовано</span></div>" +
+      "<div class=\"stat\"><b>♥ " + likesSum + "</b><span>всего лайков</span></div>" +
+      "<div class=\"stat\"><b>⬇ " + dlSum + "</b><span>всего скачиваний</span></div>" +
+    "</div>" +
+    '<h3 style="margin:22px 0 12px">Игры игрока</h3>' +
+    (myGames.length ? myGames.map((g) =>
+      '<div class="mygame">' +
+        (g.cover ? '<img class="thumb" src="' + esc(g.cover) + '" alt="">' : '<img class="thumb" alt="">') +
+        '<div style="flex:1;min-width:160px"><b>' + esc(g.title) + "</b> " + (g.verified ? gameBadgeSvg(16) : "") + (isHitGame(g) ? hitBadgeSvg(16) : "") +
+        '<div class="author">♥ ' + esc(g.likes || 0) + (isDownloadGame(g) ? " · ⬇ " + esc(g.downloads || 0) : "") + "</div></div>" +
+        '<button class="btn small" data-open="' + esc(g.id) + '">Открыть</button>' +
+      "</div>").join("")
+      : '<p class="empty">У этого игрока пока нет опубликованных игр.</p>');
+  return true;
+}
+function renderMessages() {
+  const box = el("messagesBox");
+  if (!me) { box.innerHTML = '<p class="empty">Войди, чтобы читать личные сообщения.</p>'; return; }
+  const list = chatListForMe();
+  let html = '<h2 style="margin-bottom:14px">Личные сообщения</h2>';
+  if (!list.length) {
+    html += '<p class="empty">Сообщений пока нет. Выбери игрока ниже или открой его профиль и нажми «Написать сообщение».</p>';
+  } else {
+    html += list.map((c) => {
+      const u = c.other || {};
+      return '<div class="mygame msg-row" data-chatopen="' + esc(c.otherUid) + '">' +
+        '<div data-user="' + esc(c.otherUid) + '">' + avatarHtml(u, 44) + "</div>" +
+        '<div style="flex:1;min-width:160px"><b><span data-user="' + esc(c.otherUid) + '">' + esc(u.name || "Игрок") + "</span></b>" +
+        (u.verified ? badgeSvg(16) : "") + (u.admin ? adminBadgeSvg(16) : "") +
+        '<div class="author">' + (c.last ? esc(c.last.text || "") : "Нет сообщений") + "</div></div>" +
+        '<span class="author">' + fmtTime(c.lastTs) + "</span></div>";
+    }).join("");
+  }
+  const others = Object.keys(users).filter((uid) => uid !== me.uid && users[uid] && !users[uid].banned);
+  html += '<h3 style="margin:22px 0 12px">Написать кому?</h3>';
+  if (!others.length) {
+    html += '<p class="empty">Других игроков пока нет.</p>';
+  } else {
+    html += others.map((uid) => {
+      const u = users[uid];
+      return '<div class="mygame">' +
+        '<div data-user="' + esc(uid) + '">' + avatarHtml(u, 44) + "</div>" +
+        '<div style="flex:1;min-width:160px"><b><span data-user="' + esc(uid) + '">' + esc(u.name || "Игрок") + "</span></b>" +
+        (u.verified ? badgeSvg(16) : "") + (u.admin ? adminBadgeSvg(16) : "") + (authorApprovedCount(uid) >= 5 ? starBadgeSvg(16) : "") +
+        '<div class="author">' + (u.admin ? "Администратор" : "Игрок") + "</div></div>" +
+        '<button class="btn small primary" data-chatopen="' + esc(uid) + '">Написать</button></div>';
+    }).join("");
+  }
+  box.innerHTML = html;
+}
+function renderChat(otherUid) {
+  const other = users[otherUid];
+  if (!other || !me) return false;
+  if (otherUid === me.uid) { location.hash = "#/messages"; return true; }
+  const cid = chatIdFor(me.uid, otherUid);
+  const msgs = chatMessages(cid);
+  const box = el("chatBox");
+  box.innerHTML =
+    '<a class="btn ghost small" href="#/messages">← Все сообщения</a>' +
+    '<div class="profile-head" style="margin-top:12px">' +
+      '<div data-user="' + esc(otherUid) + '">' + avatarHtml(other, 52) + "</div>" +
+      "<div><h2><span data-user=\"" + esc(otherUid) + "\">" + esc(other.name || "Игрок") + "</span>" + (other.verified ? badgeSvg(20) : "") + (other.admin ? adminBadgeSvg(20) : "") + "</h2></div>" +
+      '<a class="btn" href="#/user/' + encodeURIComponent(otherUid) + '">Профиль</a></div>' +
+    '<div class="chat-box" id="chatMessages">' +
+      (msgs.length ? msgs.map((m) => {
+        const mine = m.fromUid === me.uid;
+        return '<div class="msg-bubble ' + (mine ? "mine" : "theirs") + '">' + esc(m.text || "") + '<span class="msg-time">' + fmtTime(m.ts) + "</span></div>";
+      }).join("") : '<p class="empty">Сообщений пока нет. Напиши первым!</p>') +
+    "</div>" +
+    '<div class="chat-input-row"><input id="chatText" type="text" maxlength="1000" placeholder="Напиши сообщение..." autocomplete="off"><button class="btn primary" id="chatSend" type="button">Отправить</button></div>';
+  el("chatSend").onclick = () => sendChat(otherUid);
+  el("chatText").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); sendChat(otherUid); } });
+  setTimeout(() => { const b = el("chatMessages"); if (b) b.scrollTop = b.scrollHeight; }, 60);
+  return true;
+}
+async function sendChat(otherUid) {
+  if (!needOnline() || !me) return;
+  const input = el("chatText");
+  const text = input ? input.value.trim() : "";
+  if (!text) return;
+  if (!users[otherUid]) { toast("Такого игрока нет"); return; }
+  const cid = chatIdFor(me.uid, otherUid);
+  try {
+    await db.ref("privateMessages/" + cid + "/users").set({ [me.uid]: true, [otherUid]: true });
+    const ref = db.ref("privateMessages/" + cid + "/messages").push();
+    await ref.set({ fromUid: me.uid, fromName: me.name, text: text.slice(0, 1000), ts: Date.now() });
+    if (input) { input.value = ""; input.blur(); }
+  } catch (e) {
+    toast("Не получилось отправить. Проверь правила базы (privateMessages) в Firebase.");
+  }
+}
+
 // ------------------------------------------------------------------ profile
 function renderProfile() {
   const box = el("profileBox");
@@ -632,7 +823,7 @@ function renderProfile() {
     : g.status === "approved" ? '<span class="chip approved">Опубликована</span>'
     : '<span class="chip rejected">Отклонена' + (g.rejectReason ? ": " + esc(g.rejectReason) : "") + "</span>";
   box.innerHTML =
-    '<div class="profile-head"><div class="avatar-letter">' + esc((me.name || "A").charAt(0).toUpperCase()) + "</div>" +
+    '<div class="profile-head">' + avatarHtml(me, 56) +
     "<div><h2>" + esc(me.name) + (me.verified ? badgeSvg(22) : "") + (me.admin ? adminBadgeSvg(22) : "") + "</h2>" +
     '<p class="author">' + esc(me.email) + (me.admin ? " · Администратор" : "") + (me.verified ? " · Галочка есть" : " · Пока без галочки") + "</p></div>" +
     '<button class="btn primary" onclick="location.hash=\'#/publish\'">Выложить игру</button>' +
@@ -650,6 +841,13 @@ function renderProfile() {
       : '<p class="empty">У тебя пока нет игр. Нажми «Выложить игру»!</p>');
   box.innerHTML += `
     <h3 style="margin:26px 0 12px">Настройки аккаунта</h3>
+        <div class="form-box" style="text-align:left;margin-bottom:14px"><h2>Аватарка профиля</h2>
+      <div class="field"><label>Текущая аватарка</label><div id="pfAvatarCur">${avatarHtml(me, 64)}</div></div>
+      <div class="field"><label>Загрузить картинку</label><input id="pfAvatarFile" type="file" accept="image/*"></div>
+      <div class="field"><label>Или ссылка на картинку</label><input id="pfAvatarUrl" type="url" placeholder="https://.../avatar.jpg"></div>
+      <img id="pfAvatarPrev" class="cover-prev" alt="">
+      <button class="btn primary" id="pfSaveAvatar" type="button">Сохранить аватарку</button>
+      <button class="btn ghost" id="pfRemoveAvatar" type="button">Убрать аватарку</button><div class="msg" id="pfAvatarMsg"></div></div>
     <div class="form-box" style="text-align:left;margin-bottom:14px"><h2>Сменить имя</h2>
       <div class="field"><label>Имя игрока</label><input id="pfName" type="text" maxlength="30" value="${esc(me.name || "")}"></div>
       <button class="btn primary" id="pfSaveName" type="button">Сохранить имя</button><div class="msg" id="pfMsg"></div></div>
@@ -667,6 +865,15 @@ function renderProfile() {
   el("pfSaveName").onclick = saveProfileName;
   el("pfChangePass").onclick = changePassword;
   el("pfDelete").onclick = deleteAccount;
+  el("pfSaveAvatar").onclick = saveAvatar;
+  el("pfRemoveAvatar").onclick = removeAvatar;
+  el("pfAvatarFile").addEventListener("change", async (e) => {
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    try {
+      avatarData = await fileToAvatar(f);
+      const prev = el("pfAvatarPrev"); prev.src = avatarData; prev.style.display = "block";
+    } catch (err) { toast("Не получилось открыть картинку"); }
+  });
 }
 
 // ------------------------------------------------------------------ admin
@@ -690,8 +897,8 @@ function renderAdmin() {
   const userRow = (uid, u) => {
     const prov = { "google.com": "Google", "github.com": "GitHub", password: "Почта" }[u.provider] || u.provider || "Почта";
     return '<div class="admin-item">' +
-      '<div class="avatar-letter" style="width:44px;height:44px;font-size:19px">' + esc((u.name || "A").charAt(0).toUpperCase()) + "</div>" +
-      '<div class="grow"><b>' + esc(u.name) + "</b>" + (u.verified ? badgeSvg(16) : "") + (u.admin ? adminBadgeSvg(16) : "") + (authorApprovedCount(uid) >= 5 ? starBadgeSvg(16) : "") +
+      avatarHtml(u, 44) +
+      '<div class="grow"><b><a href="#/user/' + encodeURIComponent(uid) + '" data-user="' + esc(uid) + '">' + esc(u.name) + "</a></b>" + (u.verified ? badgeSvg(16) : "") + (u.admin ? adminBadgeSvg(16) : "") + (authorApprovedCount(uid) >= 5 ? starBadgeSvg(16) : "") +
       '<div class="sub">' + esc(u.email || "") + " · " + esc(prov) + (u.admin ? " · АДМИН" : "") + (u.banned ? " · ЗАБАНЕН" : "") + "</div></div>" +
       '<div class="admin-actions">' +
         '<button class="btn small ' + (u.verified ? "danger" : "greenbtn") + '" data-act="verify" data-id="' + esc(uid) + '">' + (u.verified ? "Снять галочку" : "Дать галочку") + "</button>" +
@@ -767,7 +974,7 @@ function ensureUserRecord(u) {
     me = {
       name: u.displayName || pendingName || (u.email ? u.email.split("@")[0] : "Игрок"),
       email: u.email || "", provider: prov,
-      verified: !!isAdminMail, admin: !!isAdminMail, banned: false, uid: u.uid,
+      verified: !!isAdminMail, admin: !!isAdminMail, banned: false, uid: u.uid, avatar: "",
       createdAt: Date.now()
     };
     pendingName = "";
@@ -783,7 +990,7 @@ function logout() {
 function updateHeader() {
   const box = el("userBox");
   if (me) {
-    box.innerHTML = '<span class="uname">' + esc(me.name) + (me.verified ? badgeSvg(17) : "") + (me.admin ? adminBadgeSvg(17) : "") + "</span> " +
+    box.innerHTML = '<span class="uname">' + (me.avatar ? avatarHtml(me, 28) + " " : "") + esc(me.name) + (me.verified ? badgeSvg(17) : "") + (me.admin ? adminBadgeSvg(17) : "") + "</span> " +
       '<button class="btn ghost small" id="btnProfile">Профиль</button> ' +
       '<button class="btn ghost small" id="btnLogout">Выйти</button>';
     el("loginBtn").style.display = "none";
@@ -804,6 +1011,25 @@ function htmlCodeToDataUrl(code) {
     bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
   }
   return "data:text/html;base64," + btoa(bin);
+}
+
+function fileToAvatar(file) {
+  return new Promise((resolve, reject) => {
+    const rd = new FileReader();
+    rd.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const max = 256, sc = Math.min(1, max / Math.max(img.width, img.height));
+        const cv = document.createElement("canvas");
+        cv.width = Math.max(1, Math.round(img.width * sc));
+        cv.height = Math.max(1, Math.round(img.height * sc));
+        cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+        resolve(cv.toDataURL("image/jpeg", 0.82));
+      };
+      img.onerror = reject; img.src = rd.result;
+    };
+    rd.onerror = reject; rd.readAsDataURL(file);
+  });
 }
 
 function fileToCover(file) {
@@ -860,6 +1086,7 @@ function refreshDataViews() {
     me.verified = !!fresh.verified;
     me.admin = !!fresh.admin;
     me.banned = !!fresh.banned;
+    me.avatar = fresh.avatar || "";
   }
   if (me && me.banned && auth && auth.currentUser) {
     toast("Этот аккаунт забанен админом");
@@ -869,8 +1096,9 @@ function refreshDataViews() {
   updateHeader();
   // Не перерисовывай профиль, пока человек печатает в настройках (имя/пароль)
   const ae = document.activeElement;
-  const profileView = el("view-profile");
-  if (ae && ae.tagName && /INPUT|TEXTAREA|SELECT/.test(ae.tagName) && profileView && !profileView.hidden && el("profileBox").contains(ae)) return;
+  if (ae && ae.tagName && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) {
+    for (const bid of ["profileBox", "chatBox"]) { const bx = el(bid); if (bx && bx.contains(ae)) return; }
+  }
   route(true); // обновление без прыжка наверх страницы
 }
 
@@ -885,6 +1113,7 @@ function startRealtime() {
   const onErr = (e) => { if (!realtimeWarned) { realtimeWarned = true; console.error(e); } };
   db.ref("games").on("value", (snap) => { games = snap.val() || {}; scheduleRefresh(); }, onErr);
   db.ref("users").on("value", (snap) => { users = snap.val() || {}; scheduleRefresh(); }, onErr);
+  db.ref("privateMessages").on("value", (snap) => { chatsData = snap.val() || {}; scheduleRefresh(); }, onErr);
 }
 
 function startOffline() {
@@ -958,6 +1187,8 @@ function bindUi() {
   el("storeSort").addEventListener("change", () => renderStore(el("search").value));
 
   document.addEventListener("click", (e) => {
+    const userLink = e.target.closest("[data-user]");
+    if (userLink) { location.hash = "#/user/" + encodeURIComponent(userLink.getAttribute("data-user")); return; }
     const play = e.target.closest("[data-play]");
     if (play) { e.stopPropagation(); playGame(play.getAttribute("data-play")); return; }
     const like = e.target.closest("[data-like]");
@@ -970,6 +1201,8 @@ function bindUi() {
     if (vreq) { requestGameBadge(vreq.getAttribute("data-verify-req")); return; }
     const act = e.target.closest("[data-act]");
     if (act) { adminAct(act.getAttribute("data-act"), act.getAttribute("data-id")); return; }
+    const chatOpen = e.target.closest("[data-chatopen]");
+    if (chatOpen) { location.hash = "#/chat/" + encodeURIComponent(chatOpen.getAttribute("data-chatopen")); return; }
     const card = e.target.closest("[data-game]");
     if (card) { location.hash = "#/game/" + encodeURIComponent(card.getAttribute("data-game")); }
   });
@@ -1163,5 +1396,5 @@ async function adminAct(act, id) {
 
 window.addEventListener("load", () => setTimeout(init, 0));
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a7098a0f6cda1c1a',t:'MTc5ODM4NzIzOA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a7098a0f6cda1c1a',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a70995a9bf998972',t:'MTc5ODM4NzcxMw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a70995a9bf998972',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
