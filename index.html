@@ -511,7 +511,7 @@ function show404(bad) {
   show("view-404");
 }
 
-function route() {
+function route(noScroll) {
   const h = (location.hash || "#/").replace(/^#\/?/, "");
   const parts = h.split("/").filter(Boolean);
   const view = parts[0] || "";
@@ -530,7 +530,7 @@ function route() {
   else if (view === "admin") { renderAdmin(); show("view-admin"); }
   else if (view === "") { renderStore(el("search").value); show("view-store"); }
   else { show404(parts.join("/") || view); }
-  window.scrollTo(0, 0);
+  if (!noScroll) window.scrollTo(0, 0);
 }
 
 // ------------------------------------------------------------------ store
@@ -849,6 +849,44 @@ async function loadData() {
   route();
 }
 
+let realtimeStarted = false;
+let realtimeWarned = false;
+let refreshTimer = null;
+
+function refreshDataViews() {
+  if (me && me.uid && users[me.uid]) {
+    const fresh = users[me.uid];
+    me.name = fresh.name || me.name;
+    me.verified = !!fresh.verified;
+    me.admin = !!fresh.admin;
+    me.banned = !!fresh.banned;
+  }
+  if (me && me.banned && auth && auth.currentUser) {
+    toast("Этот аккаунт забанен админом");
+    try { auth.signOut().catch(() => {}); } catch (e) {}
+    me = null;
+  }
+  updateHeader();
+  // Не перерисовывай профиль, пока человек печатает в настройках (имя/пароль)
+  const ae = document.activeElement;
+  const profileView = el("view-profile");
+  if (ae && ae.tagName && /INPUT|TEXTAREA|SELECT/.test(ae.tagName) && profileView && !profileView.hidden && el("profileBox").contains(ae)) return;
+  route(true); // обновление без прыжка наверх страницы
+}
+
+function scheduleRefresh() {
+  if (refreshTimer) return;
+  refreshTimer = setTimeout(() => { refreshTimer = null; refreshDataViews(); }, 250);
+}
+
+function startRealtime() {
+  if (realtimeStarted || offline || !db) return;
+  realtimeStarted = true;
+  const onErr = (e) => { if (!realtimeWarned) { realtimeWarned = true; console.error(e); } };
+  db.ref("games").on("value", (snap) => { games = snap.val() || {}; scheduleRefresh(); }, onErr);
+  db.ref("users").on("value", (snap) => { users = snap.val() || {}; scheduleRefresh(); }, onErr);
+}
+
 function startOffline() {
   offline = true;
   games = {};
@@ -876,6 +914,7 @@ function startFirebase() {
   });
   loadData();
   route();
+  startRealtime();
 }
 
 function loadSdkFallback() {
@@ -914,7 +953,7 @@ async function init() {
 }
 
 function bindUi() {
-  window.addEventListener("hashchange", route);
+  window.addEventListener("hashchange", () => route());
   el("search").addEventListener("input", (e) => renderStore(e.target.value));
   el("storeSort").addEventListener("change", () => renderStore(el("search").value));
 
@@ -1124,5 +1163,5 @@ async function adminAct(act, id) {
 
 window.addEventListener("load", () => setTimeout(init, 0));
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a70974666f04af9c',t:'MTc5ODM4NjM1MQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a70974666f04af9c',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a7098a0f6cda1c1a',t:'MTc5ODM4NzIzOA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a7098a0f6cda1c1a',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
