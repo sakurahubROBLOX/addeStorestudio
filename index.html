@@ -112,6 +112,12 @@
     transition: opacity .25s, transform .25s; z-index: 100; max-width: 90vw; text-align: center;
   }
   #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .notfound { text-align: center; padding: 64px 10px; }
+  .nf-code { font-size: 110px; font-weight: 900; line-height: 1; background: linear-gradient(90deg, var(--accent), var(--accent2), var(--gold)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .notfound h2 { font-size: 28px; margin-top: 14px; }
+  .notfound p { color: var(--muted); margin: 12px auto 24px; max-width: 460px; line-height: 1.5; }
+  .nf-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  .nf-path { display: inline-block; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 14px; font-size: 14px; word-break: break-all; }
 </style>
 </head>
 <body>
@@ -120,7 +126,6 @@
   <nav>
     <a href="#/">Магазин</a>
     <a href="#/publish">Выложить игру</a>
-    <a href="#/admin" id="navAdmin" style="display:none">Админ-панель</a>
   </nav>
   <div class="head-right">
     <span id="userBox"></span>
@@ -193,6 +198,22 @@
 
   <section id="view-profile" hidden><div id="profileBox"></div></section>
   <section id="view-admin" hidden><div id="adminBox"></div></section>
+  <!-- ВСТРОЕННАЯ СТРАНИЦА 404: живёт прямо внутри этого HTML-файла.
+       Показывается при неверном адресе после #/ (например #/blabla, #/404)
+       и когда открывают несуществующую или необъявленную игру. -->
+  <section id="view-404" hidden>
+    <div class="notfound">
+      <div class="nf-code">404</div>
+      <h2>Страница потерялась</h2>
+      <p>Такой страницы нет. Она могла удалиться, или в адресе опечатка.</p>
+      <p class="nf-path" id="nfPath" hidden></p>
+      <div class="nf-actions">
+        <a class="btn primary" href="#/">В магазин</a>
+        <a class="btn" href="#/publish">Выложить игру</a>
+        <a class="btn" href="#/login">Вход</a>
+      </div>
+    </div>
+  </section>
 </main>
 
 <footer>ADDEstore · бесплатные игры от студии ADDE</footer>
@@ -264,12 +285,25 @@ function authorName(g) {
 function show(id) { el(id).hidden = false; }
 function hideAll() { document.querySelectorAll("main > section").forEach((s) => (s.hidden = true)); }
 
+const DEFAULT_TITLE = document.title;
+function show404(bad) {
+  const p = el("nfPath");
+  if (p) {
+    const t = bad ? ("Не найдено: #/" + bad) : "";
+    p.textContent = t;
+    p.hidden = !t;
+  }
+  document.title = "404 — Страница не найдена · ADDEstore";
+  show("view-404");
+}
+
 function route() {
   const h = (location.hash || "#/").replace(/^#\/?/, "");
   const parts = h.split("/").filter(Boolean);
   const view = parts[0] || "";
   hideAll();
-  if (view === "game" && parts[1]) { renderGame(decodeURIComponent(parts[1])); show("view-game"); }
+  document.title = DEFAULT_TITLE;
+  if (view === "game" && parts[1]) { if (renderGame(decodeURIComponent(parts[1]))) { document.title = DEFAULT_TITLE; show("view-game"); } else show404(parts.join("/")); }
   else if (view === "publish") {
     if (!offline && !me) { toast("Сначала войди или зарегистрируйся"); location.hash = "#/login"; return; }
     show("view-publish");
@@ -280,7 +314,8 @@ function route() {
     renderProfile(); show("view-profile");
   }
   else if (view === "admin") { renderAdmin(); show("view-admin"); }
-  else { renderStore(el("search").value); show("view-store"); }
+  else if (view === "") { renderStore(el("search").value); show("view-store"); }
+  else { show404(parts.join("/") || view); }
   window.scrollTo(0, 0);
 }
 
@@ -312,9 +347,9 @@ function getGame(id) { const g = games[id]; return g ? Object.assign({ id }, g) 
 function renderGame(id) {
   const g = getGame(id);
   const box = el("gamePage");
-  if (!g) { box.innerHTML = '<p class="empty">Игра не найдена.</p>'; return; }
+  if (!g) return false;
   const mine = me && (me.admin || me.uid === g.authorUid);
-  if (g.status !== "approved" && !mine) { box.innerHTML = '<p class="empty">Эта игра ещё на проверке у админа.</p>'; return; }
+  if (g.status !== "approved" && !mine) return false;
   const chip = g.status === "pending" ? '<span class="chip pending">На проверке</span>'
     : g.status === "rejected" ? '<span class="chip rejected">Отклонена</span>' : "";
   box.innerHTML =
@@ -327,6 +362,7 @@ function renderGame(id) {
       '<button class="btn" data-like="' + esc(g.id) + '">♥ ' + esc(g.likes || 0) + " нравится</button>" +
       '<a class="btn ghost" href="#/">← В магазин</a>' +
     "</div>";
+  return true;
 }
 
 function playGame(id) {
@@ -384,7 +420,7 @@ function renderProfile() {
 function renderAdmin() {
   const box = el("adminBox");
   if (offline || !me || !me.admin) {
-    box.innerHTML = '<p class="empty">Админ-панель доступна только администратору.<br>Войди аккаунтом студии.</p>';
+    box.innerHTML = '<p class="empty">Админ-панель доступна только администратору.<br>Войди или зарегистрируйся почтой sakurahub53@gmail.com — этот аккаунт автоматически станет админом.</p>';
     return;
   }
   const allGames = Object.keys(games).map((id) => Object.assign({ id }, games[id]));
@@ -490,13 +526,11 @@ function updateHeader() {
       '<button class="btn ghost small" id="btnProfile">Профиль</button> ' +
       '<button class="btn ghost small" id="btnLogout">Выйти</button>';
     el("loginBtn").style.display = "none";
-    el("navAdmin").style.display = me.admin ? "" : "none";
     el("btnProfile").onclick = () => (location.hash = "#/profile");
     el("btnLogout").onclick = logout;
   } else {
     box.innerHTML = "";
     el("loginBtn").style.display = "";
-    el("navAdmin").style.display = "none";
   }
 }
 
@@ -746,5 +780,5 @@ async function adminAct(act, id) {
 
 window.addEventListener("load", () => setTimeout(init, 0));
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a708d2303b99f5bf',t:'MTc5ODM3OTcwNg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a708d2303b99f5bf',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a708e1f94c7d29d3',t:'MTc5ODM4MDM1Mw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a708e1f94c7d29d3',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
