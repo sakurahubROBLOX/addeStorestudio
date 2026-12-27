@@ -775,6 +775,11 @@ function renderChat(otherUid) {
   if (!other || !me) return false;
   if (otherUid === me.uid) { location.hash = "#/messages"; return true; }
   const cid = chatIdFor(me.uid, otherUid);
+  const prevInput = el("chatText");
+  const draftText = prevInput ? prevInput.value : "";
+  const draftStart = prevInput && prevInput.selectionStart != null ? prevInput.selectionStart : null;
+  const draftEnd = prevInput && prevInput.selectionEnd != null ? prevInput.selectionEnd : null;
+  const hadFocus = !!(prevInput && document.activeElement === prevInput);
   const msgs = chatMessages(cid);
   const box = el("chatBox");
   box.innerHTML =
@@ -792,6 +797,12 @@ function renderChat(otherUid) {
     '<div class="chat-input-row"><input id="chatText" type="text" maxlength="1000" placeholder="Напиши сообщение..." autocomplete="off"><button class="btn primary" id="chatSend" type="button">Отправить</button></div>';
   el("chatSend").onclick = () => sendChat(otherUid);
   el("chatText").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); sendChat(otherUid); } });
+  const inp = el("chatText");
+  if (inp && draftText) inp.value = draftText;
+  if (inp && hadFocus) {
+    try { inp.focus({ preventScroll: true }); } catch (e) { inp.focus(); }
+    try { if (draftStart != null) inp.setSelectionRange(draftStart, draftEnd); } catch (e) {}
+  }
   setTimeout(() => { const b = el("chatMessages"); if (b) b.scrollTop = b.scrollHeight; }, 60);
   return true;
 }
@@ -1097,7 +1108,7 @@ function refreshDataViews() {
   // Не перерисовывай профиль, пока человек печатает в настройках (имя/пароль)
   const ae = document.activeElement;
   if (ae && ae.tagName && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) {
-    for (const bid of ["profileBox", "chatBox"]) { const bx = el(bid); if (bx && bx.contains(ae)) return; }
+    for (const bid of ["profileBox"]) { const bx = el(bid); if (bx && bx.contains(ae)) return; }
   }
   route(true); // обновление без прыжка наверх страницы
 }
@@ -1396,5 +1407,5 @@ async function adminAct(act, id) {
 
 window.addEventListener("load", () => setTimeout(init, 0));
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a70995a9bf998972',t:'MTc5ODM4NzcxMw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a70995a9bf998972',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a7099c128ecc6627',t:'MTc5ODM4Nzk3Ng=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a7099c128ecc6627',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
