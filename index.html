@@ -239,9 +239,9 @@ const FIREBASE_APP_ID = "1:308525793872:web:da71fc190b9ef170cbc755";
 
 // Сервер базы спрятан в закодированном виде (не показывается на сайте):
 const CFG_PARTS = [
-    "fSJtb2Mub2llc2FiZXJpZi5iZHRyLXRsdWFmZWQtZTJlZGUtZXJvdHNlZGRhLy86c3B0dGgiOiJMUlVlc2FiYXRhZC",
-    "IsImUyZWRlLWVyb3RzZWRkYSI6ImRJdGNlam9ycCIsIm1vYy5wcGFlc2FiZXJpZi5lMmVkZS1lcm90c2VkZGEiOiJu",
-    "aWFtb0RodHVhIns="
+    "fSJwcGEuZWdhcm90c2VzYWJlcmlmLmUyZWRlLWVyb3RzZWRkYSI6InRla2N1QmVnYXJvdHMiLCJtb2Mub2llc2FiZXJpZi5iZHRy",
+    "LXRsdWFmZWQtZTJlZGUtZXJvdHNlZGRhLy86c3B0dGgiOiJMUlVlc2FiYXRhZCIsImUyZWRlLWVyb3RzZWRkYSI6ImRJdGNlam9y",
+    "cCIsIm1vYy5wcGFlc2FiZXJpZi5lMmVkZS1lcm90c2VkZGEiOiJuaWFtb0RodHVhIns="
   ];
 
 const ADMIN_EMAIL = "sakurahub53@gmail.com";
@@ -320,7 +320,11 @@ function uploadGameFile(file, onProgress) {
     const task = ref.put(file);
     task.on("state_changed",
       (snap) => { if (onProgress) onProgress(snap.bytesTransferred, snap.totalBytes); },
-      reject,
+      (err) => {
+        if (err && (err.code === "storage/no-default-bucket" || String(err.message || "").indexOf("no-default-bucket") !== -1))
+          reject(new Error("Хранилище ещё не создано. Открой Firebase Console → Storage → Get started, создай хранилище, опубликуй правила Storage и попробуй снова."));
+        else reject(err);
+      },
       async () => {
         try { resolve({ url: await ref.getDownloadURL(), path: path }); }
         catch (e) { reject(e); }
@@ -706,6 +710,7 @@ function loadConfig() {
   const core = JSON.parse(atob(CFG_PARTS.join("")).split("").reverse().join(""));
   core.apiKey = FIREBASE_API_KEY;
   if (FIREBASE_APP_ID) core.appId = FIREBASE_APP_ID;
+  if (!core.storageBucket && core.projectId) core.storageBucket = core.projectId + ".firebasestorage.app";
   return core;
 }
 
@@ -967,5 +972,5 @@ async function adminAct(act, id) {
 
 window.addEventListener("load", () => setTimeout(init, 0));
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a708f97a9e900b77',t:'MTc5ODM4MTMxNg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a708f97a9e900b77',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a70902f4daa93b4e',t:'MTc5ODM4MTcwNA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a70902f4daa93b4e',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
