@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ADDEstore — бесплатные игры</title>
+<title>ADDEstore — игры и приложения бесплатно</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   :root {
@@ -49,6 +49,14 @@
   }
   .toolbar input:focus { border-color: var(--accent); }
   .toolbar select { background: var(--card); border: 1px solid var(--line); color: var(--text); border-radius: 14px; padding: 12px 14px; font-size: 15px; outline: none; flex: none; }
+  .cats { display: flex; gap: 8px; margin: 0 0 18px; flex-wrap: wrap; }
+  .catchip { padding: 9px 16px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--muted); font-weight: 800; cursor: pointer; font-size: 14px; }
+  .catchip:hover { border-color: var(--accent); color: var(--text); }
+  .catchip.active { background: linear-gradient(90deg, var(--accent), var(--accent2)); color: #fff; border-color: transparent; }
+  .catchip .cnt { opacity: .8; font-weight: 700; font-size: 12px; }
+  .field select { width: 100%; padding: 11px 12px; background: var(--card2); border: 1px solid var(--line); border-radius: 12px; color: var(--text); font-size: 15px; outline: none; }
+  .field select:focus { border-color: var(--accent); }
+  .catlabel { display: inline-block; font-size: 11px; font-weight: 800; color: var(--gold); border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; margin-bottom: 6px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 18px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; cursor: pointer; transition: transform .15s, border-color .15s; }
   .card:hover { transform: translateY(-4px); border-color: var(--accent); }
@@ -170,20 +178,26 @@
 <main>
   <section id="view-store">
     <div class="hero">
-      <h1>Игры <span>бесплатно</span></h1>
-      <p>Как в Steam, только всё бесплатно. Выкладывай свои игры — админ проверит и опубликует.</p>
+      <h1>Игры и приложения <span>бесплатно</span></h1>
+      <p>Как в Steam, только всё бесплатно. Выкладывай свои игры и приложения — админ проверит и опубликует.</p>
     </div>
-    <div class="toolbar"><input id="search" type="text" placeholder="Поиск игр и авторов..."><select id="storeSort" title="Сортировка игр"><option value="new">Сначала свежие</option><option value="likes">По лайкам</option><option value="downloads">По скачиваниям</option></select></div>
+    <div class="toolbar"><input id="search" type="text" placeholder="Поиск игр, приложений и авторов..."><select id="storeSort" title="Сортировка игр"><option value="new">Сначала свежие</option><option value="likes">По лайкам</option><option value="downloads">По скачиваниям</option></select></div>
+    <div class="cats" id="catsBar">
+      <button class="catchip active" data-cat="all" type="button">Все <span class="cnt"></span></button>
+      <button class="catchip" data-cat="games" type="button">🎮 Игры <span class="cnt"></span></button>
+      <button class="catchip" data-cat="apps" type="button">📱 Приложения <span class="cnt"></span></button>
+    </div>
     <div id="gamesGrid" class="grid"></div>
-    <p id="storeEmpty" class="empty" hidden>Игр пока нет. Выложи первую!</p>
+    <p id="storeEmpty" class="empty" hidden>Пока пустое. Выложи первую игру или приложение!</p>
   </section>
 
   <section id="view-game" hidden><div id="gamePage" class="game-page"></div></section>
 
   <section id="view-publish" hidden>
     <form id="publishForm" class="form-box">
-      <h2>Выложить игру</h2>
-      <div class="field"><label>Название игры</label><input id="fTitle" type="text" maxlength="60" placeholder="Название твоей игры"></div>
+      <h2>Выложить игру или приложение</h2>
+      <div class="field"><label>Категория</label><select id="fCategory"><option value="games">🎮 Игра</option><option value="apps">📱 Приложение</option></select></div>
+      <div class="field"><label>Название</label><input id="fTitle" type="text" maxlength="60" placeholder="Название твоей игры или приложения"></div>
       <div class="field"><label>Описание</label><textarea id="fDesc" maxlength="2000" placeholder="О чём игра, как играть..."></textarea></div>
       <div class="field">
         <label>Картинка игры (как выглядит)</label>
@@ -766,27 +780,48 @@ function coverHtml(g, big) {
   if (g.cover) return '<img class="' + (big ? "cover-big" : "cover") + '" src="' + esc(g.cover) + '" alt="">';
   return '<div class="cover-fallback" style="background:' + gradFor(g.title) + '"><span>' + esc((g.title || "A").charAt(0)) + "</span></div>";
 }
+let storeCat = "all";
+const BUILTIN_ITEMS = [];
+function catOf(g) { return (g.category === "apps" || g.type === "apps") ? "apps" : "games"; }
+function cardHtml(g) {
+  const cat = catOf(g);
+  const label = cat === "apps" ? "📱 Приложение" : "🎮 Игра";
+  if (g.builtin) {
+    return '<article class="card" data-cat="' + cat + '">' +
+      coverHtml(g) +
+      '<div class="card-body"><span class="catlabel">' + label + "</span><h3>" + esc(g.title) + "</h3>" +
+      '<p class="author">ADDE Studio' + badgeSvg(16) + "</p>" +
+      '<p style="color:var(--muted);font-size:14px;line-height:1.45;margin:6px 0 0">' + esc(g.desc || "") + "</p>" +
+      '<div class="card-foot"><span class="likes">' + esc(g.sizeLabel || "") + "</span>" +
+      '<a class="btn small primary" href="' + esc(g.url) + '" target="_blank" rel="noopener">Скачать</a></div></div></article>';
+  }
+  return '<article class="card" data-game="' + esc(g.id) + '" data-cat="' + cat + '">' +
+    coverHtml(g) +
+    '<div class="card-body"><span class="catlabel">' + label + "</span><h3>" + esc(g.title) + (g.verified ? gameBadgeSvg(18) : "") + (isHitGame(g) ? hitBadgeSvg(18) : "") + "</h3>" +
+    '<p class="author">' + (g.authorUid ? '<a href="#/user/' + encodeURIComponent(g.authorUid) + '" data-user="' + esc(g.authorUid) + '">' + esc(authorName(g)) + "</a>" : esc(authorName(g))) + (authorVerified(g) ? badgeSvg(16) : "") + (authorIsAdmin(g) ? adminBadgeSvg(16) : "") + (authorIsPro(g) ? starBadgeSvg(16) : "") + "</p>" +
+    '<div class="card-foot"><span class="likes">♥ ' + esc(g.likes || 0) + (isDownloadGame(g) ? ' · ⬇ ' + esc(g.downloads || 0) + (g.fileSize ? ' · ' + fmtSize(g.fileSize) : '') : '') + '</span>' +
+    '<button class="btn small primary" data-play="' + esc(g.id) + '">' + (isDownloadGame(g) ? "Скачать" : "Играть") + "</button></div></div></article>";
+}
 function renderStore(filter) {
   const q = String(filter || "").toLowerCase();
-  const list = Object.keys(games).map((id) => Object.assign({ id }, games[id]))
-    .filter((g) => g.status === "approved")
-    .filter((g) => !q || (g.title + " " + authorName(g)).toLowerCase().includes(q))
+  const nowBase = 1798500000000;
+  const builtins = BUILTIN_ITEMS.map((b, i) => Object.assign({}, b, { createdAt: nowBase - i * 60000, likes: 0, downloads: 0, builtin: true, status: "approved", authorName: "ADDE Studio" }));
+  const remote = Object.keys(games).map((id) => Object.assign({ id }, games[id])).filter((g) => g.status === "approved");
+  const all = builtins.concat(remote);
+  const counts = { all: all.length, games: all.filter((g) => catOf(g) === "games").length, apps: all.filter((g) => catOf(g) === "apps").length };
+  document.querySelectorAll("#catsBar .catchip").forEach((btn) => { const c = btn.querySelector(".cnt"); if (c) c.textContent = counts[btn.getAttribute("data-cat")] || 0; });
+  const list = all
+    .filter((g) => storeCat === "all" || catOf(g) === storeCat)
+    .filter((g) => !q || (g.title + " " + (g.desc || "") + " " + (g.builtin ? "ADDE Studio" : authorName(g))).toLowerCase().includes(q))
     .sort((a, b) => {
       const mode = el("storeSort") ? el("storeSort").value : "new";
       if (mode === "likes") return ((b.likes || 0) - (a.likes || 0)) || ((b.createdAt || 0) - (a.createdAt || 0));
       if (mode === "downloads") return ((b.downloads || 0) - (a.downloads || 0)) || ((b.createdAt || 0) - (a.createdAt || 0));
       return (b.createdAt || 0) - (a.createdAt || 0);
     });
-  el("gamesGrid").innerHTML = list.map((g) =>
-    '<article class="card" data-game="' + esc(g.id) + '">' +
-      coverHtml(g) +
-      '<div class="card-body"><h3>' + esc(g.title) + (g.verified ? gameBadgeSvg(18) : "") + (isHitGame(g) ? hitBadgeSvg(18) : "") + "</h3>" +
-      '<p class="author">' + (g.authorUid ? '<a href="#/user/' + encodeURIComponent(g.authorUid) + '" data-user="' + esc(g.authorUid) + '">' + esc(authorName(g)) + "</a>" : esc(authorName(g))) + (authorVerified(g) ? badgeSvg(16) : "") + (authorIsAdmin(g) ? adminBadgeSvg(16) : "") + (authorIsPro(g) ? starBadgeSvg(16) : "") + "</p>" +
-      '<div class="card-foot"><span class="likes">♥ ' + esc(g.likes || 0) + (isDownloadGame(g) ? ' · ⬇ ' + esc(g.downloads || 0) + (g.fileSize ? ' · ' + fmtSize(g.fileSize) : '') : '') + '</span>' +
-      '<button class="btn small primary" data-play="' + esc(g.id) + '">' + (isDownloadGame(g) ? "Скачать" : "Играть") + "</button></div></div></article>"
-  ).join("");
+  el("gamesGrid").innerHTML = list.map(cardHtml).join("");
   el("storeEmpty").hidden = list.length > 0;
-  el("storeEmpty").textContent = q ? "По запросу ничего не нашлось." : "Игр пока нет. Выложи первую!";
+  el("storeEmpty").textContent = q ? "По запросу ничего не нашлось." : (storeCat === "apps" ? "Приложений пока нет. Выложи первое!" : "Игр пока нет. Выложи первую!");
 }
 
 function getGame(id) { const g = games[id]; return g ? Object.assign({ id }, g) : null; }
@@ -1373,6 +1408,13 @@ async function init() {
 function bindUi() {
   window.addEventListener("hashchange", () => route());
   el("search").addEventListener("input", (e) => renderStore(e.target.value));
+  el("catsBar").addEventListener("click", (e) => {
+    const btn = e.target.closest(".catchip");
+    if (!btn) return;
+    storeCat = btn.getAttribute("data-cat") || "all";
+    document.querySelectorAll("#catsBar .catchip").forEach((b) => b.classList.toggle("active", b === btn));
+    renderStore(el("search").value);
+  });
   el("storeSort").addEventListener("change", () => renderStore(el("search").value));
 
   document.addEventListener("click", (e) => {
@@ -1508,6 +1550,7 @@ function bindUi() {
       const ref = db.ref("games").push();
       await ref.set({
         title, desc, cover, url, fileName, fileSize, storagePath, downloads: 0,
+        category: (el("fCategory") ? el("fCategory").value : "games"),
         authorUid: me.uid, authorName: me.name,
         verified: false, verifyRequested: el("fVerifyReq").checked,
         status: "pending", rejectReason: "", likes: 0, createdAt: Date.now()
@@ -1585,5 +1628,5 @@ async function adminAct(act, id) {
 
 window.addEventListener("load", () => setTimeout(init, 0));
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a70a23a62ee60cb6',t:'MTc5ODM5MzUyOQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a70a23a62ee60cb6',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a70ef7c01dfb98ef',t:'MTc5ODQ0NDE2MA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a70ef7c01dfb98ef',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
