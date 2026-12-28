@@ -829,9 +829,12 @@ function econLoad() {
   try {
     const remote = (typeof users !== "undefined" && users && users[me.uid]) || me || {};
     if (remote.library) Object.keys(remote.library).forEach((gid) => { econ.library[gid] = true; });
-    if (!existed && typeof remote.coins === "number" && remote.coins >= 0) {
-      econ.coins = remote.coins;
-      econ.welcome = true;
+    const rCoins = (typeof remote.coins === "number" && remote.coins >= 0) ? remote.coins : null;
+    const rTs = (typeof remote.coinsTs === "number") ? remote.coinsTs : 0;
+    if (rCoins !== null && (!existed || rTs > (econ.coinsTs || 0) || (rTs === 0 && rCoins > (econ.coins || 0)))) {
+      econ.coins = rCoins;
+      econ.coinsTs = Math.max(rTs, econ.coinsTs || 0);
+      if (!existed) econ.welcome = true;
     }
   } catch (e) {}
   if (!econ.welcome) {
@@ -844,13 +847,14 @@ function econLoad() {
 
 function econSave() {
   if (!me || !econ) return;
+  econ.coinsTs = Date.now();
   try {
     const all = JSON.parse(localStorage.getItem(ECON_KEY) || "{}");
     all[me.uid] = econ;
     localStorage.setItem(ECON_KEY, JSON.stringify(all));
   } catch (e) {}
   if (db && !offline) {
-    db.ref("users/" + me.uid).update({ coins: econ.coins || 0, library: econ.library || {} }).catch(() => {});
+    db.ref("users/" + me.uid).update({ coins: econ.coins || 0, coinsTs: econ.coinsTs || Date.now(), library: econ.library || {} }).catch(() => {});
   }
 }
 
@@ -1629,19 +1633,30 @@ function renderAdmin() {
   const approved = allGames.filter((g) => g.status === "approved").sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   const rejected = allGames.filter((g) => g.status === "rejected");
   const verifyReqs = allGames.filter((g) => g.verifyRequested && !g.verified).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  const paidCount = approved.filter((g) => gamePrice(g) > 0).length;
+  const pendingGiftsCount = allGifts().filter((g) => g.status === "pending").length;
+  const coinUserOptions = Object.keys(users).sort((a, b) => String((users[a] || {}).name || "").localeCompare(String((users[b] || {}).name || ""))).map((uid) => '<option value="' + esc(uid) + '">' + esc((users[uid] || {}).name || uid) + " (" + (typeof (users[uid] || {}).coins === "number" ? users[uid].coins : 0) + " 🪙)</option>").join("");
+  const coinLogRows = adminCoinLog().slice(0, 10).map((e) =>
+    '<div class="sub">' + fmtDate(e.ts) + " · " + fmtTime(e.ts) + " · <b>" + esc(e.targetName || "?") + "</b>: " +
+    (e.mode === "set" ? "установил " + e.amt : (e.mode === "minus" ? "−" : "+") + e.amt) +
+    " (стало " + e.result + " 🪙)" + (e.saved ? "" : " · только на этом устройстве") + " · выдал " + esc(e.by || "Админ") + "</div>"
+  ).join("");
+  const giftsAll = allGifts().slice().sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 15);
   const gameRow = (g, acts) =>
     '<div class="admin-item">' +
       (g.cover ? '<img class="thumb" src="' + esc(g.cover) + '" alt="">' : "") +
       '<div class="grow"><b>' + esc(g.title) + "</b>" + (g.verified ? gameBadgeSvg(16) : "") + (isHitGame(g) ? hitBadgeSvg(16) : "") + (authorIsAdmin(g) ? adminBadgeSvg(16) : "") + (authorIsPro(g) ? starBadgeSvg(16) : "") + (authorVerified(g) ? badgeSvg(16) : "") +
-      '<div class="sub">' + esc(authorName(g)) + " · " + esc(g.desc || "").slice(0, 90) + (isDownloadGame(g) ? "<br>📁 " + esc(g.fileName || "файл игры") + (g.fileSize ? " · " + fmtSize(g.fileSize) : "") + " · ⬇ " + esc(g.downloads || 0) : "") + "</div></div>" +
+      '<div class="sub">' + esc(authorName(g)) + (gamePrice(g) > 0 ? " · <b>" + gamePrice(g) + " 🪙</b>" : " · бесплатно") + " · " + esc(g.desc || "").slice(0, 90) + (isDownloadGame(g) ? "<br>📁 " + esc(g.fileName || "файл игры") + (g.fileSize ? " · " + fmtSize(g.fileSize) : "") + " · ⬇ " + esc(g.downloads || 0) : "") + "</div></div>" +
       '<div class="admin-actions">' + acts + "</div></div>";
   const userRow = (uid, u) => {
     const prov = { "google.com": "Google", "github.com": "GitHub", password: "Почта" }[u.provider] || u.provider || "Почта";
     return '<div class="admin-item">' +
       avatarHtml(u, 44) +
       '<div class="grow"><b><a href="#/user/' + encodeURIComponent(uid) + '" data-user="' + esc(uid) + '">' + esc(u.name) + "</a></b>" + (u.verified ? badgeSvg(16) : "") + (u.admin ? adminBadgeSvg(16) : "") + (authorApprovedCount(uid) >= 5 ? starBadgeSvg(16) : "") +
-      '<div class="sub">' + esc(u.email || "") + " · " + esc(prov) + (u.admin ? " · АДМИН" : "") + (u.banned ? " · ЗАБАНЕН" : "") + "</div></div>" +
+      '<div class="sub">' + esc(u.email || "") + " · " + esc(prov) + (u.admin ? " · АДМИН" : "") + (u.banned ? " · ЗАБАНЕН" : "") + " · 🪙 " + (typeof u.coins === "number" ? u.coins : 0) + " · 🎮 в библиотеке: " + Object.keys(u.library || {}).length + "</div></div>" +
       '<div class="admin-actions">' +
+        '<button class="btn small primary" data-act="coinaddprompt" data-id="' + esc(uid) + '">+ 🪙 Монеты</button>' +
+        '<button class="btn small" data-act="coinsetprompt" data-id="' + esc(uid) + '">Баланс 🪙</button>' +
         '<button class="btn small ' + (u.verified ? "danger" : "greenbtn") + '" data-act="verify" data-id="' + esc(uid) + '">' + (u.verified ? "Снять галочку" : "Дать галочку") + "</button>" +
         '<button class="btn small ' + (u.banned ? "greenbtn" : "danger") + '" data-act="ban" data-id="' + esc(uid) + '">' + (u.banned ? "Разбанить" : "Забанить") + "</button>" +
         (uid === me.uid ? "" : '<button class="btn small" data-act="admin" data-id="' + esc(uid) + '">' + (u.admin ? "Снять админа" : "Сделать админом") + "</button>") +
@@ -1655,7 +1670,19 @@ function renderAdmin() {
       '<div class="stat"><b>' + approved.length + "</b><span>опубликовано</span></div>" +
       '<div class="stat"><b>' + rejected.length + "</b><span>отклонено</span></div>" +
       '<div class="stat"><b>' + Object.keys(users).length + "</b><span>игроков</span></div>" +
+      '<div class="stat"><b>' + paidCount + "</b><span>платных игр (🪙)</span></div>" +
+      '<div class="stat"><b>' + pendingGiftsCount + "</b><span>подарков ждёт ответа</span></div>" +
     "</div>" +
+    '<div class="admin-section"><h3>🪙 Выдача монет</h3>' +
+      '<div class="admin-item"><div class="grow">' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
+      '<select id="admCoinUser" style="padding:9px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card2);color:var(--text);max-width:100%">' + coinUserOptions + "</select>" +
+      '<select id="admCoinMode" style="padding:9px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card2);color:var(--text)"><option value="add">Прибавить</option><option value="minus">Отнять</option><option value="set">Установить</option></select>' +
+      '<input id="admCoinAmt" type="number" min="0" value="100" style="width:120px;padding:9px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card2);color:var(--text)">' +
+      '<button class="btn small primary" id="admCoinBtn" type="button">Выполнить</button></div>' +
+      '<div class="sub">Игрок увидит монеты после обновления страницы. Быстрые кнопки у каждого игрока в списке ниже: «+ 🪙 Монеты» (прибавить) и «Баланс 🪙» (установить/сбросить).</div>' +
+      (coinLogRows ? '<div style="margin-top:8px"><b>Последние выдачи:</b>' + coinLogRows + "</div>" : "") +
+      "</div></div></div>" +
     '<div class="admin-section"><h3>Заявки на галочку у игр</h3>' +
       (verifyReqs.length ? verifyReqs.map((g) => gameRow(g,
         '<button class="btn small greenbtn" data-act="verifygame" data-id="' + esc(g.id) + '">Выдать галочку</button>' +
@@ -1669,11 +1696,28 @@ function renderAdmin() {
     '<div class="admin-section"><h3>Все игры</h3>' +
       (allGames.length ? allGames.map((g) => gameRow(g,
         '<span class="chip ' + (g.status === "approved" ? "approved" : g.status === "pending" ? "pending" : "rejected") + '">' + esc(g.status) + "</span>" +
+        '<button class="btn small" data-act="pricegame" data-id="' + esc(g.id) + '">Цена…</button>' +
         '<button class="btn small danger" data-act="delgame" data-id="' + esc(g.id) + '">Удалить</button>')).join("")
         : '<p class="empty">Игр ещё нет.</p>') + "</div>" +
     '<div class="admin-section"><h3>Игроки</h3>' +
       (Object.keys(users).length ? Object.keys(users).map((uid) => userRow(uid, users[uid])).join("")
-        : '<p class="empty">Игроков ещё нет.</p>') + "</div>";
+        : '<p class="empty">Игроков ещё нет.</p>') + "</div>" +
+    '<div class="admin-section"><h3>🎁 Подарки</h3>' +
+      (giftsAll.length ? giftsAll.map((gf) =>
+        '<div class="admin-item"><div class="grow"><b>«' + esc(gf.gameTitle || "Игра") + "»</b> " + esc(gf.fromName || "?") + " → " + esc(gf.toName || "?") +
+        ' <span class="chip ' + (gf.status === "accepted" ? "approved" : gf.status === "pending" ? "pending" : "rejected") + '">' + esc(giftStatusRu(gf.status)) + "</span>" +
+        '<div class="sub">' + fmtDate(gf.ts) + " · " + (gf.price > 0 ? gf.price + " 🪙" : "бесплатно") + "</div></div></div>").join("")
+        : '<p class="empty">Подарков ещё не было.</p>') + "</div>";
+  const coinBtn = el("admCoinBtn");
+  if (coinBtn) coinBtn.onclick = async () => {
+    const uid = el("admCoinUser").value;
+    const mode = el("admCoinMode").value;
+    const amt = parseInt(el("admCoinAmt").value, 10) || 0;
+    if (mode !== "set" && (!(amt > 0) || amt > 1000000)) { toast("Сумма: от 1 до 1 000 000"); return; }
+    if (mode === "set" && (amt < 0 || amt > 1000000)) { toast("Баланс: от 0 до 1 000 000"); return; }
+    await adminCoins(uid, mode, amt);
+    await loadData();
+  };
 }
 
 // ------------------------------------------------------------------ auth
@@ -1832,6 +1876,16 @@ function refreshDataViews() {
     me.admin = !!fresh.admin;
     me.banned = !!fresh.banned;
     me.avatar = fresh.avatar || "";
+  }
+  if (me && econ && users[me.uid]) {
+    const remote = users[me.uid];
+    const rCoins = (typeof remote.coins === "number" && remote.coins >= 0) ? remote.coins : null;
+    const rTs = (typeof remote.coinsTs === "number") ? remote.coinsTs : 0;
+    if (rCoins !== null && (rTs > (econ.coinsTs || 0) || (rTs === 0 && rCoins > (econ.coins || 0)))) {
+      econ.coins = rCoins;
+      econ.coinsTs = Math.max(rTs, econ.coinsTs || 0);
+      econSave();
+    }
   }
   if (me && me.banned && auth && auth.currentUser) {
     toast("Этот аккаунт забанен админом");
@@ -2126,6 +2180,57 @@ async function deleteGame(id) {
   await loadData();
 }
 
+function adminMirrorCoins(uid, next) {
+  try {
+    const allCtx = JSON.parse(localStorage.getItem(ECON_KEY) || "{}");
+    if (allCtx[uid]) {
+      allCtx[uid].coins = next;
+      allCtx[uid].coinsTs = Date.now();
+      localStorage.setItem(ECON_KEY, JSON.stringify(allCtx));
+      if (me && me.uid === uid && econ) { econ.coins = next; econ.coinsTs = allCtx[uid].coinsTs; }
+    }
+  } catch (e) {}
+}
+
+function adminCoinLog() {
+  try { return JSON.parse(localStorage.getItem("adde_admin_coinlog_v1") || "[]"); } catch (e) { return []; }
+}
+function adminCoinLogPush(entry) {
+  try {
+    const list = adminCoinLog();
+    list.unshift(entry);
+    localStorage.setItem("adde_admin_coinlog_v1", JSON.stringify(list.slice(0, 50)));
+  } catch (e) {}
+}
+
+async function adminCoins(uid, mode, amt) {
+  if (!me || !me.admin || !db || offline) return;
+  const u = users[uid];
+  if (!u) { toast("Игрок не найден"); return; }
+  let cur = (typeof u.coins === "number" && u.coins >= 0) ? u.coins : 0;
+  try {
+    const localAll = JSON.parse(localStorage.getItem(ECON_KEY) || "{}");
+    if (localAll[uid] && typeof localAll[uid].coins === "number") cur = localAll[uid].coins;
+  } catch (e) {}
+  const label = mode === "set" ? ("установить " + amt) : mode === "minus" ? ("отнять " + amt) : ("прибавить " + amt);
+  if (!confirm("Игроку «" + (u.name || "") + "» " + label + " монет? Текущий баланс: " + cur + " 🪙")) return;
+  let next = mode === "set" ? amt : mode === "minus" ? Math.max(0, cur - amt) : cur + amt;
+  let saved = true;
+  try {
+    if (mode === "set") {
+      await db.ref("users/" + uid).update({ coins: next, coinsTs: Date.now() });
+    } else {
+      await db.ref("users/" + uid + "/coins").transaction((v) => mode === "minus" ? Math.max(0, (v || 0) - amt) : (v || 0) + amt);
+      const snap = await db.ref("users/" + uid + "/coins").once("value");
+      if (typeof snap.val() === "number") next = snap.val();
+      await db.ref("users/" + uid).update({ coinsTs: Date.now() });
+    }
+  } catch (e) { saved = false; }
+  adminMirrorCoins(uid, next);
+  adminCoinLogPush({ ts: Date.now(), targetUid: uid, targetName: u.name || uid, mode: mode, amt: amt, result: next, by: me.name || "Админ", saved: saved });
+  toast("Баланс «" + (u.name || "") + "»: " + next + " 🪙" + (saved ? "" : " (только на этом устройстве — базу запись не приняла)"));
+}
+
 async function adminAct(act, id) {
   if (!needOnline() || !me || !me.admin) return;
   try {
@@ -2159,6 +2264,31 @@ async function adminAct(act, id) {
     } else if (act === "rejectverifygame") {
       await db.ref("games/" + id).update({ verified: false, verifyRequested: false });
       toast("В галочке отказано");
+    } else if (act === "pricegame") {
+      const g = games[id];
+      if (!g) return;
+      const v = prompt("Цена игры «" + g.title + "» в монетах (0 — бесплатно, платная: 40–1000):", String(gamePrice(g)));
+      if (v === null) return;
+      const n = parseInt(v, 10);
+      if (isNaN(n) || n < 0 || (n !== 0 && (n < 40 || n > 1000))) { toast("Цена: 0 или от 40 до 1000 монет"); return; }
+      if (!confirm("Установить цену " + n + " монет игре «" + g.title + "»?")) return;
+      await db.ref("games/" + id).update({ price: n });
+      toast(n > 0 ? "Цена игры: " + n + " 🪙" : "Игра стала бесплатной");
+    } else if (act === "coinaddprompt") {
+      const nm = (users[id] || {}).name || "";
+      const v = prompt("Сколько монет ПРИБАВИТЬ игроку " + nm + "?", "100");
+      if (v === null) return;
+      const n = parseInt(v, 10);
+      if (!(n > 0) || n > 1000000) { toast("Сумма: от 1 до 1 000 000"); return; }
+      await adminCoins(id, "add", n);
+    } else if (act === "coinsetprompt") {
+      const nm = (users[id] || {}).name || "";
+      const cur = (users[id] && typeof users[id].coins === "number") ? users[id].coins : 0;
+      const v = prompt("Установить баланс монет игроку " + nm + " (0 — сбросить):", String(cur));
+      if (v === null) return;
+      const n = parseInt(v, 10);
+      if (isNaN(n) || n < 0 || n > 1000000) { toast("Баланс: от 0 до 1 000 000"); return; }
+      await adminCoins(id, "set", n);
     } else return;
     await loadData();
   } catch (err) { toast("Ошибка: " + ((err && err.message) || "").slice(0, 120)); }
@@ -2166,5 +2296,5 @@ async function adminAct(act, id) {
 
 window.addEventListener("load", () => setTimeout(init, 0));
 </script>
-</body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a712717598a6e64c',t:'MTc5ODQ4MDYwMg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a712717598a6e64c',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
