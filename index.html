@@ -157,6 +157,15 @@
   .foot-links { margin-top: 8px; }
   .foot-links a { color: var(--accent); font-weight: 700; }
   .foot-links a:hover { text-decoration: underline; }
+
+.price-chip{display:inline-flex;align-items:center;gap:4px;background:var(--gold);color:#231600;font-weight:700;font-size:12px;padding:4px 11px;border-radius:999px}
+.price-chip.free{background:var(--card2);color:var(--muted);border:1px solid var(--line)}
+.bell-badge{background:#e53935;color:#fff;border-radius:999px;padding:0 6px;font-size:11px;font-weight:700;margin-left:3px}
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:200;padding:16px}
+.modal-overlay[hidden]{display:none}
+.modal-box{background:var(--card);border:1px solid var(--line);border-radius:20px;max-width:450px;width:100%;padding:22px;box-shadow:0 18px 50px rgba(0,0,0,.35)}
+.modal-box h3{margin-bottom:10px;font-size:18px}
+.modal-btns{display:flex;gap:10px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -166,6 +175,7 @@
     <a href="#/">Магазин</a>
     <a href="#/publish">Выложить игру</a>
     <a href="#/messages">Сообщения</a>
+    <a href="#/wallet">Монеты</a>
     <a href="#/rules">Правила</a>
     <a href="#/terms">Terms</a>
   </nav>
@@ -178,8 +188,8 @@
 <main>
   <section id="view-store">
     <div class="hero">
-      <h1>Игры и приложения <span>бесплатно</span></h1>
-      <p>Как в Steam, только всё бесплатно. Выкладывай свои игры и приложения — админ проверит и опубликует.</p>
+      <h1>Игры и приложения <span>за монеты</span></h1>
+      <p>Как в Steam, только за монеты: выполняй задания, зарабатывай монеты, покупай платные игры и дари их друзьям. Выкладывай свои игры и приложения — админ проверит и опубликует.</p>
     </div>
     <div class="toolbar"><input id="search" type="text" placeholder="Поиск игр, приложений и авторов..."><select id="storeSort" title="Сортировка игр"><option value="new">Сначала свежие</option><option value="likes">По лайкам</option><option value="downloads">По скачиваниям</option></select></div>
     <div class="cats" id="catsBar">
@@ -197,6 +207,7 @@
     <form id="publishForm" class="form-box">
       <h2>Выложить игру или приложение</h2>
       <div class="field"><label>Категория</label><select id="fCategory"><option value="games">🎮 Игра</option><option value="apps">📱 Приложение</option></select></div>
+      <div class="field"><label>Цена в монетах (необязательно)</label><input id="fPrice" type="number" min="0" max="1000" step="1" placeholder="0 — бесплатно. Платная игра: от 40 до 1000 🪙"><div class="hint">Игроки смогут купить игру за монеты из заданий или получить её от тебя в подарок с уведомлением. Бесплатно — оставь 0 или пустым.</div></div>
       <div class="field"><label>Название</label><input id="fTitle" type="text" maxlength="60" placeholder="Название твоей игры или приложения"></div>
       <div class="field"><label>Описание</label><textarea id="fDesc" maxlength="2000" placeholder="О чём игра, как играть..."></textarea></div>
       <div class="field">
@@ -261,6 +272,8 @@
   <section id="view-profile" hidden><div id="profileBox"></div></section>
   <section id="view-user" hidden><div id="userProfileBox"></div></section>
   <section id="view-messages" hidden><div id="messagesBox"></div></section>
+  <section id="view-wallet" hidden><div id="walletBox"></div></section>
+  <section id="view-notifications" hidden><div id="notifsBox"></div></section>
   <section id="view-chat" hidden><div id="chatBox"></div></section>
   <section id="view-admin" hidden><div id="adminBox"></div></section>
 
@@ -429,6 +442,7 @@
       </div>
     </div>
   </section>
+<div id="econModal" class="modal-overlay" hidden><div class="modal-box"><h3 id="econModalTitle"></h3><div id="econModalBody"></div><div class="modal-btns" id="econModalBtns"></div></div></div>
 </main>
 
 <footer>
@@ -633,6 +647,7 @@ function uploadFreeFile(file, onProgress) {
 function downloadGame(id) {
   if (offline) { needOnline(); return; }
   const g = getGame(id);
+  if (g && gamePrice(g) > 0 && !ownsGame(g)) { buyGame(id); return; }
   if (!g || !g.url) { toast("У этого файла нет ссылки"); return; }
   try {
     const p = db.ref("games/" + id + "/downloads").transaction((v) => (v || 0) + 1);
@@ -767,12 +782,504 @@ function route(noScroll) {
   else if (view === "user" && parts[1]) { if (renderUserProfile(decodeURIComponent(parts[1]))) show("view-user"); else show404(parts.join("/")); }
   else if (view === "messages") { if (!offline && !me) { location.hash = "#/login"; return; } renderMessages(); show("view-messages"); }
   else if (view === "chat" && parts[1]) { if (!offline && !me) { location.hash = "#/login"; return; } if (renderChat(decodeURIComponent(parts[1]))) show("view-chat"); else show404(parts.join("/")); }
+  else if (view === "wallet") { if (!offline && !me) { location.hash = "#/login"; return; } econLoad(); renderWallet(); show("view-wallet"); }
+  else if (view === "notifications") { if (!offline && !me) { location.hash = "#/login"; return; } econLoad(); renderNotifications(); show("view-notifications"); }
   else if (view === "terms") { document.title = "Terms of Use · ADDEstore"; show("view-terms"); }
   else if (view === "rules") { document.title = "Правила платформы · ADDEstore"; show("view-rules"); }
   else if (view === "admin") { renderAdmin(); show("view-admin"); }
   else if (view === "") { renderStore(el("search").value); show("view-store"); }
   else { show404(parts.join("/") || view); }
   if (!noScroll) window.scrollTo(0, 0);
+}
+
+
+// ------------------------------------------------------------------ монеты, задания, библиотека, подарки
+const ECON_KEY = "adde_econ_v1";
+let econ = null;
+let remoteGifts = {};
+let remoteNotifs = {};
+
+const ECON_TASKS = [
+  { id: "daily", title: "Ежедневный бонус", desc: "Заходи каждый день и забирай монеты", reward: 50 },
+  { id: "publish", title: "Опубликуй игру", desc: "Выложи свою игру — монеты за каждую новую", reward: 100 },
+  { id: "likes", title: "Лайкни 3 игры", desc: "Поставь лайки трём разным играм", reward: 60 },
+  { id: "profile", title: "Заполни профиль", desc: "Укажи имя игрока и аватарку", reward: 30 },
+  { id: "firstbuy", title: "Первая покупка", desc: "Купи любую платную игру за монеты", reward: 40 },
+  { id: "firstgift", title: "Первый подарок", desc: "Подари игру другому игроку", reward: 40 }
+];
+
+function econDefault(uid) {
+  return { uid: uid, coins: 0, library: {}, tasks: {}, liked: {}, welcome: false, giftsLocal: [], notifsLocal: [] };
+}
+
+function econLoad() {
+  if (!me) { econ = null; return; }
+  let existed = false;
+  try {
+    const all = JSON.parse(localStorage.getItem(ECON_KEY) || "{}");
+    existed = !!all[me.uid];
+    econ = all[me.uid] || econDefault(me.uid);
+  } catch (e) { econ = econDefault(me.uid); }
+  econ.library = econ.library || {};
+  econ.tasks = econ.tasks || {};
+  econ.liked = econ.liked || {};
+  econ.giftsLocal = econ.giftsLocal || [];
+  econ.notifsLocal = econ.notifsLocal || [];
+  econ.coins = econ.coins || 0;
+  try {
+    const remote = (typeof users !== "undefined" && users && users[me.uid]) || me || {};
+    if (remote.library) Object.keys(remote.library).forEach((gid) => { econ.library[gid] = true; });
+    if (!existed && typeof remote.coins === "number" && remote.coins >= 0) {
+      econ.coins = remote.coins;
+      econ.welcome = true;
+    }
+  } catch (e) {}
+  if (!econ.welcome) {
+    econ.welcome = true;
+    econ.coins += 100;
+    econSave();
+    setTimeout(() => toast("Добро пожаловать в ADDEstore! +100 монет на старт"), 400);
+  }
+}
+
+function econSave() {
+  if (!me || !econ) return;
+  try {
+    const all = JSON.parse(localStorage.getItem(ECON_KEY) || "{}");
+    all[me.uid] = econ;
+    localStorage.setItem(ECON_KEY, JSON.stringify(all));
+  } catch (e) {}
+  if (db && !offline) {
+    db.ref("users/" + me.uid).update({ coins: econ.coins || 0, library: econ.library || {} }).catch(() => {});
+  }
+}
+
+function econCoins() { return econ ? (econ.coins || 0) : 0; }
+
+function econCreditLocal(uid, amount) {
+  if (!uid || !amount) return;
+  try {
+    const all = JSON.parse(localStorage.getItem(ECON_KEY) || "{}");
+    if (all[uid]) {
+      all[uid].coins = (all[uid].coins || 0) + amount;
+      localStorage.setItem(ECON_KEY, JSON.stringify(all));
+      if (me && me.uid === uid && econ) econ.coins = all[uid].coins;
+    }
+  } catch (e) {}
+}
+
+function creditAuthor(uid, amount) {
+  if (!uid || !amount || amount <= 0) return;
+  econCreditLocal(uid, amount);
+  if (db && !offline && (!me || uid !== me.uid)) {
+    db.ref("users/" + uid + "/coins").transaction((v) => (v || 0) + amount).catch(() => {});
+  }
+}
+
+function gamePrice(g) {
+  const p = parseInt(g && g.price, 10) || 0;
+  return p > 0 ? p : 0;
+}
+
+function ownsGame(g) {
+  if (!g || !me) return false;
+  if (me.uid === g.authorUid) return true;
+  return !!(econ && econ.library && econ.library[g.id]);
+}
+
+function priceHtml(g) {
+  const p = gamePrice(g);
+  return p > 0
+    ? '<span class="price-chip">🪙 ' + p + '</span>'
+    : '<span class="price-chip free">Бесплатно</span>';
+}
+
+function fmtLeft(ms) {
+  const h = Math.floor(ms / 3600000);
+  const m = Math.ceil((ms % 3600000) / 60000);
+  return h > 0 ? "через " + h + " ч" : "через " + m + " мин";
+}
+
+function taskState(t) {
+  const tk = (econ && econ.tasks) || {};
+  if (t.id === "daily") {
+    const left = 20 * 3600 * 1000 - (Date.now() - (tk.daily || 0));
+    return left <= 0 ? { can: true, label: "Забрать +50" } : { can: false, label: "Ещё " + fmtLeft(left) };
+  }
+  if (t.id === "publish") {
+    const mine = Object.keys(games).filter((id) => games[id].authorUid === me.uid).length;
+    const claimed = tk.publishClaimed || 0;
+    return mine > claimed ? { can: true, label: "Забрать +100" } : { can: false, label: "Выложено игр: " + mine };
+  }
+  if (t.id === "likes") {
+    if (tk.likes) return { can: false, label: "Готово ✓" };
+    const n = Object.keys(econ.liked || {}).length;
+    return n >= 3 ? { can: true, label: "Забрать +60" } : { can: false, label: "Лайкнуто: " + n + " / 3" };
+  }
+  if (t.id === "profile") {
+    if (tk.profile) return { can: false, label: "Готово ✓" };
+    const ok = me.name && me.name !== "Игрок" && me.avatar;
+    return ok ? { can: true, label: "Забрать +30" } : { can: false, label: "Нужно имя и аватарка" };
+  }
+  if (t.id === "firstbuy") {
+    if (tk.firstbuy) return { can: false, label: "Готово ✓" };
+    const bought = Object.keys(econ.library || {}).length > 0;
+    return bought ? { can: true, label: "Забрать +40" } : { can: false, label: "Купи платную игру" };
+  }
+  if (t.id === "firstgift") {
+    if (tk.firstgiftDone) return { can: false, label: "Готово ✓" };
+    return tk.firstgift ? { can: true, label: "Забрать +40" } : { can: false, label: "Подари игру" };
+  }
+  return { can: false, label: "" };
+}
+
+function claimTask(id) {
+  if (!me || !econ) return;
+  const t = ECON_TASKS.filter((x) => x.id === id)[0];
+  if (!t) return;
+  const st = taskState(t);
+  if (!st.can) { toast(st.label); return; }
+  const tk = econ.tasks || (econ.tasks = {});
+  if (id === "daily") tk.daily = Date.now();
+  else if (id === "publish") tk.publishClaimed = Object.keys(games).filter((gid) => games[gid].authorUid === me.uid).length;
+  else if (id === "likes") tk.likes = true;
+  else if (id === "profile") tk.profile = true;
+  else if (id === "firstbuy") tk.firstbuy = true;
+  else if (id === "firstgift") tk.firstgiftDone = true;
+  econ.coins = (econ.coins || 0) + t.reward;
+  econSave();
+  toast("+" + t.reward + " 🪙 за задание «" + t.title + "»!");
+  updateHeader();
+  renderWallet();
+}
+
+function refreshCurrent() {
+  updateHeader();
+  route(true);
+}
+
+function buyGame(id) {
+  const g = getGame(id);
+  if (!g) return;
+  if (!me) { toast("Войди, чтобы покупать игры"); location.hash = "#/login"; return; }
+  if (!econ) econLoad();
+  const p = gamePrice(g);
+  if (p <= 0 || ownsGame(g)) { playGame(id); return; }
+  if (econCoins() < p) {
+    showEconModal("Не хватает монет",
+      "Игра <b>«" + esc(g.title) + "»</b> стоит <b>" + p + " 🪙</b>, а у тебя <b>" + econCoins() + " 🪙</b>.<br>Зарабатывай монеты в заданиях — от 30 и больше за каждое!",
+      [{ text: "К заданиям", primary: true, fn: () => { location.hash = "#/wallet"; } }]);
+    return;
+  }
+  showEconModal("Купить игру?",
+    "<b>«" + esc(g.title) + "»</b> — <b>" + p + " 🪙</b>.<br>После покупки останется: <b>" + (econCoins() - p) + " 🪙</b>.<br>Игра навсегда останется в твоей библиотеке, как в Steam.",
+    [{ text: "Отмена" }, {
+      text: "Купить за " + p + " 🪙", primary: true, fn: () => {
+        econ.coins -= p;
+        econ.library[id] = true;
+        econSave();
+        creditAuthor(g.authorUid, p);
+        toast("Куплено! Игра «" + g.title + "» в библиотеке");
+        refreshCurrent();
+      }
+    }]);
+}
+
+function giftsLocalAll() {
+  try { return JSON.parse(localStorage.getItem("adde_gifts_local_v1") || "[]"); } catch (e) { return []; }
+}
+function giftsLocalSave(list) {
+  try { localStorage.setItem("adde_gifts_local_v1", JSON.stringify(list)); } catch (e) {}
+}
+function allGifts() {
+  const map = {};
+  Object.keys(remoteGifts || {}).forEach((k) => { map[k] = Object.assign({ id: k }, remoteGifts[k]); });
+  giftsLocalAll().forEach((g) => { if (!map[g.id]) map[g.id] = g; });
+  ((econ && econ.giftsLocal) || []).forEach((g) => { if (!map[g.id]) map[g.id] = g; });
+  return Object.values(map);
+}
+
+function findGift(giftId) {
+  return allGifts().filter((g) => g.id === giftId)[0] || null;
+}
+
+function giftStatusRu(s) {
+  return s === "accepted" ? "Принято ✓" : s === "declined" ? "Отклонено" : s === "cancelled" ? "Отменено" : "Ждёт ответа";
+}
+
+function pendingGiftsForMe() {
+  return allGifts().filter((g) => me && g.toUid === me.uid && g.status === "pending");
+}
+
+function sentGiftsByMe() {
+  return allGifts().filter((g) => me && g.fromUid === me.uid).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+}
+
+function myNotifications() {
+  const items = [];
+  const rn = (me && remoteNotifs && remoteNotifs[me.uid]) || {};
+  Object.keys(rn).forEach((k) => items.push(Object.assign({ id: k }, rn[k])));
+  ((econ && econ.notifsLocal) || []).forEach((n) => items.push(n));
+  items.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+  return items;
+}
+
+function unreadCount() {
+  if (!me) return 0;
+  return pendingGiftsForMe().length + myNotifications().filter((n) => !n.read).length;
+}
+
+function notifyUser(uid, type, text, gf) {
+  if (!uid) return;
+  if (db && !offline) {
+    db.ref("notifications/" + uid).push({
+      type: type, text: text,
+      giftId: gf ? gf.id : "", gameId: gf ? gf.gameId : "",
+      ts: Date.now(), read: false
+    }).catch(() => {});
+  }
+  if (me && uid === me.uid && econ) {
+    econ.notifsLocal = econ.notifsLocal || [];
+    econ.notifsLocal.unshift({
+      id: "ln" + Date.now() + Math.floor(Math.random() * 999), type: type, text: text,
+      giftId: gf ? gf.id : "", gameId: gf ? gf.gameId : "", ts: Date.now(), read: false
+    });
+    econSave();
+  }
+}
+
+function setGiftStatus(gf, status) {
+  gf.status = status;
+  gf.decidedTs = Date.now();
+  ((econ && econ.giftsLocal) || []).forEach((x) => { if (x.id === gf.id) { x.status = status; x.decidedTs = gf.decidedTs; } });
+  giftsLocalSave(giftsLocalAll().map((x) => x.id === gf.id ? Object.assign({}, x, { status: status, decidedTs: gf.decidedTs }) : x));
+  if (db && !offline && gf.id && gf.id.indexOf("local") !== 0) {
+    db.ref("gifts/" + gf.id).update({ status: status, decidedTs: gf.decidedTs }).catch(() => {});
+  }
+  econSave();
+}
+
+function refundSender(gf) {
+  if (!gf.price || gf.price <= 0) return;
+  creditAuthor(gf.fromUid, gf.price);
+}
+
+function acceptGift(giftId) {
+  if (!me || !econ) return;
+  const gf = findGift(giftId);
+  if (!gf || gf.status !== "pending") return;
+  setGiftStatus(gf, "accepted");
+  econ.library[gf.gameId] = true;
+  econSave();
+  notifyUser(gf.fromUid, "gift_accepted", me.name + " принял твой подарок: игра «" + (gf.gameTitle || "") + "»", gf);
+  toast("Подарок принят! Игра в библиотеке");
+  updateHeader();
+  renderNotifications();
+}
+
+function declineGift(giftId) {
+  if (!me || !econ) return;
+  const gf = findGift(giftId);
+  if (!gf || gf.status !== "pending") return;
+  setGiftStatus(gf, "declined");
+  refundSender(gf);
+  notifyUser(gf.fromUid, "gift_declined", me.name + " отклонил твой подарок: «" + (gf.gameTitle || "") + "». Монеты вернулись тебе.", gf);
+  toast("Подарок отклонён. Монеты отправителя вернулись.");
+  updateHeader();
+  renderNotifications();
+}
+
+function cancelGift(giftId) {
+  if (!me || !econ) return;
+  const gf = findGift(giftId);
+  if (!gf || gf.status !== "pending") return;
+  setGiftStatus(gf, "cancelled");
+  refundSender(gf);
+  notifyUser(gf.toUid, "gift_cancelled", me.name + " отменил подарок: «" + (gf.gameTitle || "") + "».", gf);
+  toast("Подарок отменён, монеты вернулись");
+  updateHeader();
+  renderWallet();
+}
+
+function sendGift(g, toUid, toName) {
+  if (!me || !econ) return;
+  const p = gamePrice(g);
+  if (econCoins() < p) { toast("Не хватает монет: нужно " + p + " 🪙"); return; }
+  econ.coins -= p;
+  econ.tasks = econ.tasks || {};
+  if (p > 0) econ.tasks.firstgift = true;
+  econSave();
+  const gift = {
+    fromUid: me.uid, fromName: me.name, toUid: toUid, toName: toName,
+    gameId: g.id, gameTitle: g.title, price: p, status: "pending", ts: Date.now()
+  };
+  const done = (id) => {
+    econ.giftsLocal = econ.giftsLocal || [];
+    econ.giftsLocal.unshift(Object.assign({ id: id }, gift));
+    const gl = giftsLocalAll();
+    gl.unshift(Object.assign({ id: id }, gift));
+    giftsLocalSave(gl);
+    econSave();
+    toast("Подарок отправлен! " + toName + " получил уведомление и решит — принять или отказать.");
+    refreshCurrent();
+  };
+  if (db && !offline) {
+    const ref = db.ref("gifts").push();
+    ref.set(gift).then(() => {
+      db.ref("notifications/" + toUid).push({
+        type: "gift", text: me.name + " подарил тебе игру «" + g.title + "»!",
+        giftId: ref.key, gameId: g.id, ts: Date.now(), read: false
+      }).catch(() => {});
+      done(ref.key);
+    }).catch(() => done("local" + Date.now()));
+  } else {
+    done("local" + Date.now());
+  }
+}
+
+function openGiftModal(id) {
+  const g = getGame(id);
+  if (!g) return;
+  if (!me) { toast("Войди, чтобы дарить игры"); location.hash = "#/login"; return; }
+  if (!econ) econLoad();
+  const p = gamePrice(g);
+  el("econModalTitle").innerHTML = "Подарить игру";
+  el("econModalBody").innerHTML =
+    '<p style="margin-bottom:8px"><b>«' + esc(g.title) + "»</b> — " + (p > 0 ? "<b>" + p + " 🪙</b>" : "<b>бесплатно</b>") + ". У тебя: <b>" + econCoins() + " 🪙</b>.</p>" +
+    '<p class="hint" style="margin-bottom:10px">Игрок получит уведомление и сам решит: принять подарок или отказать. При отказе монеты вернутся тебе.</p>' +
+    '<input id="giftSearch" type="text" placeholder="Имя игрока..." style="width:100%;padding:11px 14px;border-radius:12px;border:1px solid var(--line);background:var(--card2);color:var(--text);font-size:15px">' +
+    '<div id="giftResults" style="margin-top:10px"></div>';
+  const row = el("econModalBtns");
+  row.innerHTML = "";
+  const cancel = document.createElement("button");
+  cancel.className = "btn";
+  cancel.textContent = "Отмена";
+  cancel.onclick = closeEconModal;
+  row.appendChild(cancel);
+  el("econModal").hidden = false;
+  const inp = el("giftSearch");
+  const res = el("giftResults");
+  const renderRes = () => {
+    const q = inp.value.trim().toLowerCase();
+    res.innerHTML = "";
+    if (q.length < 1) return;
+    const list = Object.keys(users || {})
+      .filter((uid) => uid !== me.uid)
+      .map((uid) => ({ uid: uid, u: users[uid] }))
+      .filter((x) => x.u && x.u.name && x.u.name.toLowerCase().includes(q) && !x.u.banned)
+      .slice(0, 8);
+    if (!list.length) {
+      res.innerHTML = '<p class="hint">Игроки не найдены. Введи точный ник с сайта.</p>';
+      return;
+    }
+    list.forEach((x) => {
+      const b = document.createElement("button");
+      b.className = "btn small";
+      b.style.margin = "0 6px 6px 0";
+      b.textContent = x.u.name;
+      b.onclick = () => { closeEconModal(); sendGift(g, x.uid, x.u.name); };
+      res.appendChild(b);
+    });
+  };
+  inp.addEventListener("input", renderRes);
+  setTimeout(() => inp.focus(), 60);
+}
+
+function showEconModal(title, bodyHtml, buttons) {
+  el("econModalTitle").innerHTML = title;
+  el("econModalBody").innerHTML = bodyHtml || "";
+  const row = el("econModalBtns");
+  row.innerHTML = "";
+  (buttons || [{ text: "OK", primary: true }]).forEach((b) => {
+    const btn = document.createElement("button");
+    btn.className = "btn" + (b.primary ? " primary" : "");
+    btn.textContent = b.text;
+    btn.onclick = () => { closeEconModal(); if (b.fn) b.fn(); };
+    row.appendChild(btn);
+  });
+  el("econModal").hidden = false;
+}
+
+function closeEconModal() {
+  const m = el("econModal");
+  if (m) m.hidden = true;
+}
+
+function markAllNotifsRead() {
+  if (!me) return;
+  let changed = false;
+  ((econ && econ.notifsLocal) || []).forEach((n) => { if (!n.read) { n.read = true; changed = true; } });
+  if (changed) econSave();
+  if (db && !offline) {
+    const rn = (remoteNotifs && remoteNotifs[me.uid]) || {};
+    Object.keys(rn).forEach((k) => {
+      if (!rn[k].read) db.ref("notifications/" + me.uid + "/" + k).update({ read: true }).catch(() => {});
+    });
+  }
+  updateHeader();
+}
+
+function renderWallet() {
+  const box = el("walletBox");
+  if (!box) return;
+  if (offline || !me) { box.innerHTML = '<p class="empty">Войди, чтобы видеть монеты, задания и библиотеку.</p>'; return; }
+  if (!econ) econLoad();
+  const libIds = Object.keys(econ.library || {});
+  const tasksHtml = ECON_TASKS.map((t) => {
+    const st = taskState(t);
+    return '<div class="mygame"><div style="flex:1;min-width:170px"><b>' + esc(t.title) + '</b> <span class="chip approved">+' + t.reward + ' 🪙</span><div class="author">' + esc(t.desc) + '</div></div>' +
+      '<button class="btn small ' + (st.can ? "primary" : "ghost") + '" data-taskclaim="' + t.id + '"' + (st.can ? "" : " disabled") + '>' + esc(st.label) + '</button></div>';
+  }).join("");
+  const libHtml = libIds.length ? libIds.map((id) => {
+    const g = getGame(id);
+    if (!g) return "";
+    return '<div class="mygame">' + (g.cover ? '<img class="thumb" src="' + esc(g.cover) + '" alt="">' : '<img class="thumb" alt="">') +
+      '<div style="flex:1;min-width:160px"><b>' + esc(g.title) + '</b> <span class="chip approved">В библиотеке</span><div class="author">' + esc(authorName(g)) + '</div></div>' +
+      '<button class="btn small primary" data-play="' + esc(id) + '">Играть</button>' +
+      '<button class="btn small" data-gift="' + esc(id) + '">🎁 Подарить</button></div>';
+  }).join("") : '<p class="empty">Библиотека пуста. Купи платную игру в магазине — на карточке кнопка «Купить».</p>';
+  const sent = sentGiftsByMe();
+  const sentHtml = sent.length ? sent.map((gf) =>
+    '<div class="mygame"><div style="flex:1;min-width:170px"><b>«' + esc(gf.gameTitle || "Игра") + "»</b> → " + esc(gf.toName || "игроку") +
+    ' <span class="chip ' + (gf.status === "accepted" ? "approved" : gf.status === "pending" ? "pending" : "rejected") + '">' + esc(giftStatusRu(gf.status)) + '</span>' +
+    '<div class="author">' + fmtDate(gf.ts) + ' · ' + (gf.price > 0 ? gf.price + " 🪙" : "бесплатно") + '</div></div>' +
+    (gf.status === "pending" ? '<button class="btn small danger" data-giftcancel="' + esc(gf.id) + '">Отменить</button>' : "") + "</div>"
+  ).join("") : '<p class="empty">Ты ещё никому ничего не дарил. Нажми 🎁 на любой игре!</p>';
+  box.innerHTML =
+    '<div class="profile-head"><div style="font-size:44px;line-height:1">🪙</div>' +
+    '<div style="flex:1;min-width:180px"><h2>' + econCoins() + ' монет</h2>' +
+    '<p class="author">Зарабатывай монеты в заданиях — ими покупают платные игры и дарят друзьям</p></div>' +
+    '<button class="btn ghost" onclick="location.hash=\'#/notifications\'">🔔 Уведомления</button></div>' +
+    '<h3 style="margin-bottom:12px">Задания</h3><div style="margin-bottom:20px">' + tasksHtml + '</div>' +
+    '<h3 style="margin-bottom:12px">Моя библиотека (' + libIds.filter((id) => getGame(id)).length + ')</h3><div style="margin-bottom:20px">' + libHtml + '</div>' +
+    '<h3 style="margin-bottom:12px">Отправленные подарки</h3><div>' + sentHtml + '</div>';
+}
+
+function renderNotifications() {
+  const box = el("notifsBox");
+  if (!box) return;
+  if (offline || !me) { box.innerHTML = '<p class="empty">Войди, чтобы видеть уведомления.</p>'; return; }
+  if (!econ) econLoad();
+  const pend = pendingGiftsForMe();
+  const notifs = myNotifications();
+  let h = '<h2 style="margin-bottom:14px">Уведомления</h2>';
+  if (pend.length) {
+    h += pend.map((gf) =>
+      '<div class="mygame"><div style="flex:1;min-width:180px"><b>' + esc(gf.fromName || "Игрок") + ' подарил тебе игру «' + esc(gf.gameTitle || "") + "»</b>" +
+      '<div class="author">' + fmtDate(gf.ts) + ' · ' + (gf.price > 0 ? gf.price + " 🪙" : "бесплатно") + '</div></div>' +
+      '<button class="btn small primary" data-giftaccept="' + esc(gf.id) + '">Принять</button>' +
+      '<button class="btn small danger" data-giftdecline="' + esc(gf.id) + '">Отказать</button></div>'
+    ).join("");
+  } else {
+    h += '<p class="empty">Новых подарков нет. Подарки от друзей появятся здесь с кнопками «Принять» и «Отказать».</p>';
+  }
+  h += '<h3 style="margin:22px 0 10px">История</h3>';
+  h += notifs.length ? notifs.map((n) =>
+    '<div class="mygame"><div style="flex:1;min-width:180px"><b>' + esc(n.text || "") + '</b><div class="author">' + fmtDate(n.ts) + ' ' + fmtTime(n.ts) + '</div></div>' +
+    (n.read ? "" : '<span class="chip pending">новое</span>') + '</div>'
+  ).join("") : '<p class="empty">Пока пусто.</p>';
+  box.innerHTML = h;
+  setTimeout(markAllNotifsRead, 900);
 }
 
 // ------------------------------------------------------------------ store
@@ -799,8 +1306,13 @@ function cardHtml(g) {
     coverHtml(g) +
     '<div class="card-body"><span class="catlabel">' + label + "</span><h3>" + esc(g.title) + (g.verified ? gameBadgeSvg(18) : "") + (isHitGame(g) ? hitBadgeSvg(18) : "") + "</h3>" +
     '<p class="author">' + (g.authorUid ? '<a href="#/user/' + encodeURIComponent(g.authorUid) + '" data-user="' + esc(g.authorUid) + '">' + esc(authorName(g)) + "</a>" : esc(authorName(g))) + (authorVerified(g) ? badgeSvg(16) : "") + (authorIsAdmin(g) ? adminBadgeSvg(16) : "") + (authorIsPro(g) ? starBadgeSvg(16) : "") + "</p>" +
+    (gamePrice(g) > 0 ? '<div style="margin-top:8px">' + priceHtml(g) + '</div>' : '') +
     '<div class="card-foot"><span class="likes">♥ ' + esc(g.likes || 0) + (isDownloadGame(g) ? ' · ⬇ ' + esc(g.downloads || 0) + (g.fileSize ? ' · ' + fmtSize(g.fileSize) : '') : '') + '</span>' +
-    '<button class="btn small primary" data-play="' + esc(g.id) + '">' + (isDownloadGame(g) ? "Скачать" : "Играть") + "</button></div></div></article>";
+    '<span style="display:flex;gap:6px;align-items:center">' +
+    (gamePrice(g) > 0 && !ownsGame(g)
+      ? '<button class="btn small primary" data-buy="' + esc(g.id) + '">Купить · ' + gamePrice(g) + ' 🪙</button>'
+      : '<button class="btn small primary" data-play="' + esc(g.id) + '">' + (isDownloadGame(g) ? "Скачать" : "Играть") + "</button>") +
+    '<button class="btn small ghost" data-gift="' + esc(g.id) + '" title="Подарить игру">🎁</button></span></div></div></article>';
 }
 function renderStore(filter) {
   const q = String(filter || "").toLowerCase();
@@ -839,9 +1351,11 @@ function renderGame(id) {
     "<h1>" + esc(g.title) + (g.verified ? gameBadgeSvg(26) : "") + (isHitGame(g) ? hitBadgeSvg(26) : "") + "</h1>" +
     '<p class="author">' + (g.authorUid ? '<a href="#/user/' + encodeURIComponent(g.authorUid) + '" data-user="' + esc(g.authorUid) + '">' + esc(authorName(g)) + "</a>" : esc(authorName(g))) + (authorVerified(g) ? badgeSvg(20) : "") + (authorIsAdmin(g) ? adminBadgeSvg(18) : "") + (authorIsPro(g) ? starBadgeSvg(18) : "") + " " + chip + (g.verifyRequested && !g.verified ? ' <span class="chip pending">Заявка на галочку на проверке</span>' : "") + "</p>" +
     '<p class="desc">' + esc(g.desc || "") + "</p>" +
+    (gamePrice(g) > 0 ? '<p style="margin-top:10px">' + priceHtml(g) + (ownsGame(g) ? ' <span class="chip approved">В библиотеке</span>' : "") + "</p>" : "") +
     (isDownloadGame(g) ? '<p class="author">📁 Файл: ' + esc(g.fileName || "игра") + (g.fileSize ? " · " + fmtSize(g.fileSize) : "") + " · скачиваний: " + esc(g.downloads || 0) + "<br>Такой файл не запускается в браузере — нажми «Скачать файл» и открой его на компьютере.</p>" : "") +
     '<div class="game-actions">' +
-      '<button class="btn primary" data-play="' + esc(g.id) + '">' + (isDownloadGame(g) ? "⬇ Скачать файл" : "Играть") + "</button>" +
+      '<button class="btn primary" data-' + (gamePrice(g) > 0 && !ownsGame(g) ? "buy" : "play") + '="' + esc(g.id) + '">' + (gamePrice(g) > 0 && !ownsGame(g) ? "Купить за " + gamePrice(g) + " 🪙" : (isDownloadGame(g) ? "⬇ Скачать файл" : "Играть")) + "</button>" +
+      (me ? '<button class="btn" data-gift="' + esc(g.id) + '">🎁 Подарить</button>' : "") +
       (me && me.uid === g.authorUid && !g.verifyed && !g.verifyRequested ? '<button class="btn" data-verify-req="' + esc(g.id) + '">Запросить галочку</button>' : "") +
       '<button class="btn" data-like="' + esc(g.id) + '">♥ ' + esc(g.likes || 0) + " нравится</button>" +
       '<a class="btn ghost" href="#/">← В магазин</a>' +
@@ -852,6 +1366,7 @@ function renderGame(id) {
 function playGame(id) {
   if (offline) { needOnline(); return; }
   const g = getGame(id); if (!g || !g.url) { toast("У этой игры нет ссылки"); return; }
+  if (gamePrice(g) > 0 && !ownsGame(g)) { buyGame(id); return; }
   if (isDownloadGame(g)) { downloadGame(id); return; }
   if (String(g.url).indexOf("data:") === 0) {
     try {
@@ -882,6 +1397,8 @@ function likeGame(id) {
   if (!me) { toast("Войди, чтобы ставить лайки"); location.hash = "#/login"; return; }
   const ref = db.ref("games/" + id + "/likes");
   ref.transaction((v) => (v || 0) + 1).then(() => loadData());
+  if (econ && !econ.liked) econ.liked = {};
+  if (econ && !econ.liked[id]) { econ.liked[id] = Date.now(); econSave(); }
 }
 
 function fmtDate(ts) {
@@ -1208,16 +1725,20 @@ function ensureUserRecord(u) {
 
 function logout() {
   if (offline) return;
-  auth.signOut().then(() => { me = null; updateHeader(); location.hash = "#/"; toast("Ты вышел"); });
+  auth.signOut().then(() => { me = null; econ = null; updateHeader(); location.hash = "#/"; toast("Ты вышел"); });
 }
 
 function updateHeader() {
   const box = el("userBox");
   if (me) {
     box.innerHTML = '<span class="uname">' + (me.avatar ? avatarHtml(me, 28) + " " : "") + esc(me.name) + (me.verified ? badgeSvg(17) : "") + (me.admin ? adminBadgeSvg(17) : "") + "</span> " +
+      '<button class="btn ghost small" id="btnCoins" title="Монеты, задания и библиотека">🪙 ' + econCoins() + '</button> ' +
+      '<button class="btn ghost small" id="btnBell" title="Уведомления">🔔' + (unreadCount() > 0 ? '<span class="bell-badge">' + unreadCount() + '</span>' : "") + '</button> ' +
       '<button class="btn ghost small" id="btnProfile">Профиль</button> ' +
       '<button class="btn ghost small" id="btnLogout">Выйти</button>';
     el("loginBtn").style.display = "none";
+    el("btnCoins").onclick = () => (location.hash = "#/wallet");
+    el("btnBell").onclick = () => (location.hash = "#/notifications");
     el("btnProfile").onclick = () => (location.hash = "#/profile");
     el("btnLogout").onclick = logout;
   } else {
@@ -1338,6 +1859,8 @@ function startRealtime() {
   db.ref("games").on("value", (snap) => { games = snap.val() || {}; scheduleRefresh(); }, onErr);
   db.ref("users").on("value", (snap) => { users = snap.val() || {}; scheduleRefresh(); }, onErr);
   db.ref("privateMessages").on("value", (snap) => { chatsData = snap.val() || {}; scheduleRefresh(); }, onErr);
+  db.ref("gifts").on("value", (snap) => { remoteGifts = snap.val() || {}; scheduleRefresh(); }, onErr);
+  db.ref("notifications").on("value", (snap) => { remoteNotifs = snap.val() || {}; scheduleRefresh(); }, onErr);
 }
 
 function startOffline() {
@@ -1357,9 +1880,10 @@ function startFirebase() {
     offline = false;
   } catch (e) { console.error(e); startOffline(); route(); toast("Ошибка подключения: " + String((e && e.message) || e).slice(0, 140)); return; }
   auth.onAuthStateChanged(async (u) => {
-    if (!u) { me = null; updateHeader(); route(); return; }
+    if (!u) { me = null; econ = null; updateHeader(); route(); return; }
     try {
       me = await ensureUserRecord(u);
+      econLoad();
       if (me && me.banned) { toast("Этот аккаунт забанен админом"); await auth.signOut(); me = null; }
     } catch (e) { console.error(e); me = null; toast("Не получилось загрузить профиль. Проверь правила базы в Firebase."); }
     updateHeader();
@@ -1432,6 +1956,18 @@ function bindUi() {
     if (vreq) { requestGameBadge(vreq.getAttribute("data-verify-req")); return; }
     const act = e.target.closest("[data-act]");
     if (act) { adminAct(act.getAttribute("data-act"), act.getAttribute("data-id")); return; }
+    const buyBtn = e.target.closest("[data-buy]");
+    if (buyBtn) { e.stopPropagation(); buyGame(buyBtn.getAttribute("data-buy")); return; }
+    const giftBtn = e.target.closest("[data-gift]");
+    if (giftBtn) { e.stopPropagation(); openGiftModal(giftBtn.getAttribute("data-gift")); return; }
+    const taskBtn = e.target.closest("[data-taskclaim]");
+    if (taskBtn) { claimTask(taskBtn.getAttribute("data-taskclaim")); return; }
+    const gAcc = e.target.closest("[data-giftaccept]");
+    if (gAcc) { acceptGift(gAcc.getAttribute("data-giftaccept")); return; }
+    const gDec = e.target.closest("[data-giftdecline]");
+    if (gDec) { declineGift(gDec.getAttribute("data-giftdecline")); return; }
+    const gCan = e.target.closest("[data-giftcancel]");
+    if (gCan) { cancelGift(gCan.getAttribute("data-giftcancel")); return; }
     const chatOpen = e.target.closest("[data-chatopen]");
     if (chatOpen) { location.hash = "#/chat/" + encodeURIComponent(chatOpen.getAttribute("data-chatopen")); return; }
     const card = e.target.closest("[data-game]");
@@ -1520,6 +2056,8 @@ function bindUi() {
     const fileName = code ? "" : (gameFile ? gameFile.name : el("fFileName").value.trim());
     const fileSize = gameFile ? gameFile.size : 0;
     let storagePath = "";
+    const priceRaw = parseInt((el("fPrice") ? el("fPrice").value : "0"), 10) || 0;
+    if (priceRaw !== 0 && (priceRaw < 40 || priceRaw > 1000)) return toast("Цена платной игры — от 40 до 1000 монет");
     if (title.length < 2) return toast("Напиши название игры");
     if (!cover) return toast("Добавь картинку игры");
     if (!url && !gameFile) return toast("Дай ссылку, загрузи файл игры (до 600 МБ) или напиши HTML-код игры");
@@ -1552,7 +2090,7 @@ function bindUi() {
         title, desc, cover, url, fileName, fileSize, storagePath, downloads: 0,
         category: (el("fCategory") ? el("fCategory").value : "games"),
         authorUid: me.uid, authorName: me.name,
-        verified: false, verifyRequested: el("fVerifyReq").checked,
+        price: priceRaw, verified: false, verifyRequested: el("fVerifyReq").checked,
         status: "pending", rejectReason: "", likes: 0, createdAt: Date.now()
       });
       toast("Игра отправлена на проверку!");
@@ -1628,5 +2166,5 @@ async function adminAct(act, id) {
 
 window.addEventListener("load", () => setTimeout(init, 0));
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a70ef7c01dfb98ef',t:'MTc5ODQ0NDE2MA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a70ef7c01dfb98ef',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</body>
 </html>
