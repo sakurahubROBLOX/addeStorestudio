@@ -1696,6 +1696,7 @@ function renderAdmin() {
       '<div class="sub">' + (siteClosedNow.closed
         ? "Сайт сейчас <b>ЗАКРЫТ</b> для всех посетителей. Причина на экране: «" + esc(siteClosedNow.reason || "—") + "»"
         : "Сайт сейчас <b>открыт</b> для всех посетителей.") + "</div>" +
+      '<div class="msg" id="admSiteMsg"></div>' +
       '<div class="field" style="margin-top:10px"><label>Причина закрытия (показывается посетителям под названием addeStudio)</label>' +
       '<input id="admCloseReason" type="text" maxlength="300" placeholder="Например: Технические работы, скоро откроемся!" value="' + esc(siteClosedNow.reason || "") + '" style="width:100%;padding:11px 14px;border-radius:12px;border:1px solid var(--line);background:var(--card2);color:var(--text)"></div>' +
       '<button class="btn ' + (siteClosedNow.closed ? "primary" : "danger") + '" id="admSiteToggle" type="button">' + (siteClosedNow.closed ? "Открыть сайт" : "Закрыть сайт") + "</button>" +
@@ -1739,15 +1740,19 @@ function renderAdmin() {
   const siteBtn = el("admSiteToggle");
   if (siteBtn) siteBtn.onclick = async () => {
     const cur = computeSiteClosed();
+    let ok;
     if (cur.closed) {
-      if (!confirm("Открыть сайт для всех посетителей?")) return;
-      await adminSetSiteClosed(false, "");
+      ok = await adminSetSiteClosed(false, "");
     } else {
       const reason = (el("admCloseReason").value || "").trim();
-      if (!confirm("Закрыть сайт для всех посетителей?" + (reason ? "\nПричина: " + reason : ""))) return;
-      await adminSetSiteClosed(true, reason);
+      ok = await adminSetSiteClosed(true, reason);
     }
     renderAdmin();
+    const msg = el("admSiteMsg");
+    if (msg && !ok) {
+      msg.className = "msg err";
+      msg.textContent = "Не удалось " + (cur.closed ? "открыть" : "закрыть") + " сайт: база запретила запись. Вставь полные правила в Firebase (Realtime Database → Rules → Publish) и попробуй ещё раз.";
+    }
   };
   const coinBtn = el("admCoinBtn");
   if (coinBtn) coinBtn.onclick = async () => {
@@ -2285,19 +2290,20 @@ function applySiteClosed() {
 }
 
 async function adminSetSiteClosed(closed, reason) {
-  if (!me || !me.admin) return;
-  if (!db || offline) { toast("База недоступна — сайт не закрыть"); return; }
+  if (!me || !me.admin) return false;
+  if (!db || offline) { toast("База недоступна — сайт не закрыть"); return false; }
   const payload = { closed: !!closed, reason: closed ? ((reason || "").trim() || "Сайт временно закрыт. Заходи позже!") : "", ts: Date.now() };
   let okDb = false, okSelf = false;
   try { await db.ref("siteState/state").set(payload); okDb = true; } catch (e) {}
   try { await db.ref("users/" + me.uid).update({ siteClosed: payload.closed, siteCloseReason: payload.reason, siteClosedTs: payload.ts }); okSelf = true; } catch (e) {}
   if (!okDb && !okSelf) {
-    toast("Не удалось закрыть сайт: база запретила запись. Вставь в правила RTDB узел siteState (см. database.rules.json).");
-    return;
+    toast("Не удалось закрыть/открыть сайт: база запретила запись. Вставь полные правила RTDB (см. database.rules.json).");
+    return false;
   }
   siteState = payload;
   toast(closed ? "Сайт закрыт для всех посетителей" : "Сайт снова открыт");
   applySiteClosed();
+  return true;
 }
 
 function adminMirrorCoins(uid, next) {
@@ -2332,8 +2338,6 @@ async function adminCoins(uid, mode, amt) {
     const localAll = JSON.parse(localStorage.getItem(ECON_KEY) || "{}");
     if (localAll[uid] && typeof localAll[uid].coins === "number") cur = localAll[uid].coins;
   } catch (e) {}
-  const label = mode === "set" ? ("установить " + amt) : mode === "minus" ? ("отнять " + amt) : ("прибавить " + amt);
-  if (!confirm("Игроку «" + (u.name || "") + "» " + label + " монет? Текущий баланс: " + cur + " 🪙")) return;
   let next = mode === "set" ? amt : mode === "minus" ? Math.max(0, cur - amt) : cur + amt;
   let saved = true;
   try {
@@ -2416,5 +2420,5 @@ async function adminAct(act, id) {
 
 window.addEventListener("load", () => setTimeout(init, 0));
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a717a2745c956700',t:'MTc5ODUzNTAzOA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a717a2745c956700',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a71937628e7cb891',t:'MTc5ODU1MTYyNA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a71937628e7cb891',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
