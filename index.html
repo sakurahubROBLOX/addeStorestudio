@@ -163,6 +163,10 @@
 .bell-badge{background:#e53935;color:#fff;border-radius:999px;padding:0 6px;font-size:11px;font-weight:700;margin-left:3px}
 .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:200;padding:16px}
 .modal-overlay[hidden]{display:none}
+#siteClosedOverlay{position:fixed;inset:0;z-index:10000;background:radial-gradient(1000px 620px at 50% 0%,#1d2c4e 0%,#0b1220 58%);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px}
+#siteClosedOverlay[hidden]{display:none}
+.site-closed-name{font-size:clamp(46px,9vw,88px);font-weight:800;line-height:1.05;letter-spacing:.5px}
+.site-closed-name span{background:linear-gradient(90deg,#3b82f6,#a855f7);-webkit-background-clip:text;background-clip:text;color:transparent}
 .modal-box{background:var(--card);border:1px solid var(--line);border-radius:20px;max-width:450px;width:100%;padding:22px;box-shadow:0 18px 50px rgba(0,0,0,.35)}
 .modal-box h3{margin-bottom:10px;font-size:18px}
 .modal-btns{display:flex;gap:10px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap}
@@ -442,6 +446,12 @@
       </div>
     </div>
   </section>
+<div id="siteClosedOverlay" hidden>
+  <div class="site-closed-name">adde<span>Studio</span></div>
+  <p id="siteClosedReason" style="margin-top:28px;max-width:660px;font-size:20px;line-height:1.55;color:#e5e7eb"></p>
+  <p style="margin-top:16px;color:var(--muted);font-size:15px">Сайт временно закрыт администрацией студии. Приносим извинения за неудобства — мы скоро вернёмся!</p>
+  <button class="btn ghost" id="siteClosedAdminBtn" type="button" style="margin-top:36px">Я администратор — войти</button>
+</div>
 <div id="econModal" class="modal-overlay" hidden><div class="modal-box"><h3 id="econModalTitle"></h3><div id="econModalBody"></div><div class="modal-btns" id="econModalBtns"></div></div></div>
 </main>
 
@@ -798,6 +808,7 @@ const ECON_KEY = "adde_econ_v1";
 let econ = null;
 let remoteGifts = {};
 let remoteNotifs = {};
+let siteState = null;
 
 const ECON_TASKS = [
   { id: "daily", title: "Ежедневный бонус", desc: "Заходи каждый день и забирай монеты", reward: 50 },
@@ -1642,6 +1653,7 @@ function renderAdmin() {
     " (стало " + e.result + " 🪙)" + (e.saved ? "" : " · только на этом устройстве") + " · выдал " + esc(e.by || "Админ") + "</div>"
   ).join("");
   const giftsAll = allGifts().slice().sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 15);
+  const siteClosedNow = computeSiteClosed();
   const gameRow = (g, acts) =>
     '<div class="admin-item">' +
       (g.cover ? '<img class="thumb" src="' + esc(g.cover) + '" alt="">' : "") +
@@ -1673,6 +1685,16 @@ function renderAdmin() {
       '<div class="stat"><b>' + paidCount + "</b><span>платных игр (🪙)</span></div>" +
       '<div class="stat"><b>' + pendingGiftsCount + "</b><span>подарков ждёт ответа</span></div>" +
     "</div>" +
+    '<div class="admin-section"><h3>🚪 Закрыть / открыть сайт</h3>' +
+      '<div class="admin-item"><div class="grow">' +
+      '<div class="sub">' + (siteClosedNow.closed
+        ? "Сайт сейчас <b>ЗАКРЫТ</b> для всех посетителей. Причина на экране: «" + esc(siteClosedNow.reason || "—") + "»"
+        : "Сайт сейчас <b>открыт</b> для всех посетителей.") + "</div>" +
+      '<div class="field" style="margin-top:10px"><label>Причина закрытия (показывается посетителям под названием addeStudio)</label>' +
+      '<input id="admCloseReason" type="text" maxlength="300" placeholder="Например: Технические работы, скоро откроемся!" value="' + esc(siteClosedNow.reason || "") + '" style="width:100%;padding:11px 14px;border-radius:12px;border:1px solid var(--line);background:var(--card2);color:var(--text)"></div>' +
+      '<button class="btn ' + (siteClosedNow.closed ? "primary" : "danger") + '" id="admSiteToggle" type="button">' + (siteClosedNow.closed ? "Открыть сайт" : "Закрыть сайт") + "</button>" +
+      '<div class="sub" style="margin-top:8px">Администратор сайт видит как обычно и может открыть его обратно этой же кнопкой.</div>' +
+      "</div></div></div>" +
     '<div class="admin-section"><h3>🪙 Выдача монет</h3>' +
       '<div class="admin-item"><div class="grow">' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
@@ -1708,6 +1730,19 @@ function renderAdmin() {
         ' <span class="chip ' + (gf.status === "accepted" ? "approved" : gf.status === "pending" ? "pending" : "rejected") + '">' + esc(giftStatusRu(gf.status)) + "</span>" +
         '<div class="sub">' + fmtDate(gf.ts) + " · " + (gf.price > 0 ? gf.price + " 🪙" : "бесплатно") + "</div></div></div>").join("")
         : '<p class="empty">Подарков ещё не было.</p>') + "</div>";
+  const siteBtn = el("admSiteToggle");
+  if (siteBtn) siteBtn.onclick = async () => {
+    const cur = computeSiteClosed();
+    if (cur.closed) {
+      if (!confirm("Открыть сайт для всех посетителей?")) return;
+      await adminSetSiteClosed(false, "");
+    } else {
+      const reason = (el("admCloseReason").value || "").trim();
+      if (!confirm("Закрыть сайт для всех посетителей?" + (reason ? "\nПричина: " + reason : ""))) return;
+      await adminSetSiteClosed(true, reason);
+    }
+    renderAdmin();
+  };
   const coinBtn = el("admCoinBtn");
   if (coinBtn) coinBtn.onclick = async () => {
     const uid = el("admCoinUser").value;
@@ -1789,6 +1824,7 @@ function updateHeader() {
     box.innerHTML = "";
     el("loginBtn").style.display = "";
   }
+  applySiteClosed();
 }
 
 // ------------------------------------------------------------------ publish helpers
@@ -1861,6 +1897,7 @@ async function loadData() {
     toast("База недоступна. Проверь правила Realtime Database в Firebase.");
     return;
   }
+  applySiteClosed();
   route();
 }
 
@@ -1915,6 +1952,7 @@ function startRealtime() {
   db.ref("privateMessages").on("value", (snap) => { chatsData = snap.val() || {}; scheduleRefresh(); }, onErr);
   db.ref("gifts").on("value", (snap) => { remoteGifts = snap.val() || {}; scheduleRefresh(); }, onErr);
   db.ref("notifications").on("value", (snap) => { remoteNotifs = snap.val() || {}; scheduleRefresh(); }, onErr);
+  try { db.ref("siteState/state").on("value", (snap) => { siteState = snap.val() || null; applySiteClosed(); }, onErr); } catch (e) {}
 }
 
 function startOffline() {
@@ -1996,6 +2034,14 @@ function bindUi() {
   el("storeSort").addEventListener("change", () => renderStore(el("search").value));
 
   document.addEventListener("click", (e) => {
+    const closedAdminBtn = e.target.closest("#siteClosedAdminBtn");
+    if (closedAdminBtn) {
+      try { sessionStorage.setItem("adde_admin_temp", "1"); } catch (err) {}
+      const ov = el("siteClosedOverlay");
+      if (ov) ov.hidden = true;
+      location.hash = "#/login";
+      return;
+    }
     const userLink = e.target.closest("[data-user]");
     if (userLink) { location.hash = "#/user/" + encodeURIComponent(userLink.getAttribute("data-user")); return; }
     const play = e.target.closest("[data-play]");
@@ -2180,6 +2226,54 @@ async function deleteGame(id) {
   await loadData();
 }
 
+function computeSiteClosed() {
+  if (siteState && typeof siteState.closed === "boolean") {
+    return { closed: siteState.closed, reason: siteState.reason || "" };
+  }
+  let best = null;
+  Object.keys(users || {}).forEach((uid) => {
+    const u = users[uid];
+    if (u && u.admin === true && typeof u.siteClosed === "boolean") {
+      if (!best || (u.siteClosedTs || 0) > (best.ts || 0)) {
+        best = { closed: u.siteClosed, reason: u.siteCloseReason || "", ts: u.siteClosedTs || 0 };
+      }
+    }
+  });
+  return best || { closed: false, reason: "" };
+}
+
+function applySiteClosed() {
+  const ov = el("siteClosedOverlay");
+  if (!ov) return;
+  const isAdmin = !!(me && me.admin);
+  if (isAdmin) { try { sessionStorage.removeItem("adde_admin_temp"); } catch (e) {} }
+  let tempHide = false;
+  try { tempHide = sessionStorage.getItem("adde_admin_temp") === "1"; } catch (e) {}
+  const st = computeSiteClosed();
+  if (st.closed && !isAdmin && !tempHide) {
+    el("siteClosedReason").textContent = st.reason || "Сайт временно закрыт. Заходи позже!";
+    ov.hidden = false;
+  } else {
+    ov.hidden = true;
+  }
+}
+
+async function adminSetSiteClosed(closed, reason) {
+  if (!me || !me.admin) return;
+  if (!db || offline) { toast("База недоступна — сайт не закрыть"); return; }
+  const payload = { closed: !!closed, reason: closed ? ((reason || "").trim() || "Сайт временно закрыт. Заходи позже!") : "", ts: Date.now() };
+  let okDb = false, okSelf = false;
+  try { await db.ref("siteState/state").set(payload); okDb = true; } catch (e) {}
+  try { await db.ref("users/" + me.uid).update({ siteClosed: payload.closed, siteCloseReason: payload.reason, siteClosedTs: payload.ts }); okSelf = true; } catch (e) {}
+  if (!okDb && !okSelf) {
+    toast("Не удалось закрыть сайт: база запретила запись. Вставь в правила RTDB узел siteState (см. database.rules.json).");
+    return;
+  }
+  siteState = payload;
+  toast(closed ? "Сайт закрыт для всех посетителей" : "Сайт снова открыт");
+  applySiteClosed();
+}
+
 function adminMirrorCoins(uid, next) {
   try {
     const allCtx = JSON.parse(localStorage.getItem(ECON_KEY) || "{}");
@@ -2296,5 +2390,5 @@ async function adminAct(act, id) {
 
 window.addEventListener("load", () => setTimeout(init, 0));
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a712717598a6e64c',t:'MTc5ODQ4MDYwMg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a712717598a6e64c',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a7179bcba91c0d41',t:'MTc5ODUzNDc2NQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a7179bcba91c0d41',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
