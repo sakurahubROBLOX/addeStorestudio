@@ -266,7 +266,13 @@
         <button class="btn primary" type="submit" style="width:100%">Создать аккаунт</button>
         <p class="hint" style="margin-top:10px">Создавая аккаунт, ты соглашаешься с <a href="#/terms" style="color:var(--accent)">Terms of Use</a> и <a href="#/rules" style="color:var(--accent)">Правилами платформы</a>.</p>
       </form>
-      <div class="divider">или через</div>
+            <div id="otpBox" hidden style="margin-top:12px">
+        <div class="field"><label>Код из письма 📩 (проверка, что ты не робот)</label><input id="otpCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="Введи 6 цифр из письма"></div>
+        <p class="hint">Письмо с кодом отправлено на <b id="otpEmailLabel"></b>. Код действует 15 минут.</p>
+        <button class="btn primary" id="otpVerifyBtn" type="button" style="width:100%">✓ Подтвердить код</button>
+        <p class="hint" style="margin-top:8px"><a href="#" id="otpResend" style="color:var(--accent)">Отправить код ещё раз</a></p>
+      </div>
+<div class="divider">или через</div>
       <div class="social-row">
         <button class="btn" id="btnGoogle" type="button">Google</button>
         <button class="btn" id="btnGithub" type="button">GitHub</button>
@@ -855,10 +861,8 @@ function econLoad() {
     }
   } catch (e) {}
   if (!econ.welcome) {
-    econ.welcome = true;
-    econ.coins += 100;
+    econ.welcome = true; /* стартовый бонус: 0 монет (монеты — за задания и действия) */
     econSave();
-    setTimeout(() => toast("Добро пожаловать в ADDEstore! +100 монет на старт"), 400);
   }
 }
 
@@ -2098,11 +2102,68 @@ function bindUi() {
     if (card) { location.hash = "#/game/" + encodeURIComponent(card.getAttribute("data-game")); }
   });
 
+  /* ===== EmailJS: проверка робота кодом на почту ===== */
+  var EMAILJS_SERVICE_ID = "service_dgwamhm";
+  var EMAILJS_TEMPLATE_ID = "template_m9p3ixe"; /* <- Template ID из EmailJS */
+  var EMAILJS_PUBLIC_KEY = "XWJuioj-LJl3jhIGD";  /* <- Public Key из EmailJS (Account -> API Keys) */
+  var otpPending = null, otpVerified = null;
+  async function otpGate(form, email) {
+    if (!EMAILJS_PUBLIC_KEY || !EMAILJS_TEMPLATE_ID) { console.warn("EmailJS OTP не настроен: нужны Template ID и Public Key"); return true; }
+    if (otpVerified && otpVerified.form === form && otpVerified.email === email) { otpVerified = null; return true; }
+    if (!email || email.indexOf("@") < 1) { authMsg("Сначала введи почту 📧"); return false; }
+    if (otpPending && otpPending.form === form && otpPending.email === email && Date.now() < otpPending.expires) {
+      el("otpBox").hidden = false; el("otpEmailLabel").textContent = email;
+      authMsg("Введи код из письма ниже 👇");
+      return false;
+    }
+    await sendOtpCode(form, email);
+    return false;
+  }
+  async function sendOtpCode(form, email) {
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const exp = Date.now() + 15 * 60 * 1000;
+    const timeStr = new Date(exp).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+    try {
+      const r = await fetch("https://api.emailjs.com/api/v1.0/email/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ service_id: EMAILJS_SERVICE_ID, template_id: EMAILJS_TEMPLATE_ID, user_id: EMAILJS_PUBLIC_KEY, template_params: { email: email, passcode: code, time: timeStr } })
+      });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      otpPending = { form: form, email: email, code: code, expires: exp };
+      el("otpBox").hidden = false;
+      el("otpEmailLabel").textContent = email;
+      el("otpCode").value = "";
+      authMsg("Код отправлен на " + email + " 📩 Введи его ниже и нажми «Подтвердить код».", true);
+      el("otpCode").focus();
+    } catch (e) {
+      authMsg("Не получилось отправить код на почту 😢 Попробуй ещё раз чуть позже.");
+    }
+  }
+  el("otpVerifyBtn").onclick = () => {
+    if (!otpPending) { authMsg("Сначала нажми «Войти» или «Создать аккаунт» — придёт код 📩"); return; }
+    if (Date.now() > otpPending.expires) { authMsg("Код устарел (действует 15 минут). Нажми «Отправить код ещё раз»."); return; }
+    if (el("otpCode").value.trim() !== otpPending.code) { authMsg("Неверный код 🤖 Проверь письмо и попробуй ещё раз."); return; }
+    otpVerified = { form: otpPending.form, email: otpPending.email };
+    const formEl = el(otpPending.form === "reg" ? "regForm" : "loginForm");
+    otpPending = null;
+    el("otpBox").hidden = true;
+    if (formEl.requestSubmit) formEl.requestSubmit();
+    else formEl.dispatchEvent(new Event("submit", { cancelable: true }));
+  };
+  el("otpResend").onclick = async (e) => {
+    e.preventDefault();
+    if (!otpPending) { authMsg("Сначала нажми «Войти» или «Создать аккаунт» — придёт код 📩"); return; }
+    const p = otpPending; otpPending = null;
+    await sendOtpCode(p.form, p.email);
+  };
+
   el("tabLogin").onclick = () => setTab(false);
   el("tabReg").onclick = () => setTab(true);
 
   el("loginForm").addEventListener("submit", async (e) => {
     e.preventDefault(); if (!needOnline()) return;
+    if (!await otpGate("login", el("liEmail").value.trim())) return;
     try {
       await auth.signInWithEmailAndPassword(el("liEmail").value.trim(), el("liPass").value);
       authMsg("Всё получилось!", true);
@@ -2111,6 +2172,7 @@ function bindUi() {
 
   el("regForm").addEventListener("submit", async (e) => {
     e.preventDefault(); if (!needOnline()) return;
+    if (!await otpGate("reg", el("rgEmail").value.trim())) return;
     pendingName = el("rgName").value.trim();
     try {
       const cred = await auth.createUserWithEmailAndPassword(el("rgEmail").value.trim(), el("rgPass").value);
@@ -2420,5 +2482,5 @@ async function adminAct(act, id) {
 
 window.addEventListener("load", () => setTimeout(init, 0));
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a71937628e7cb891',t:'MTc5ODU1MTYyNA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a71937628e7cb891',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a7206c21af34a5c5',t:'MTc5ODYyNzE4NA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a7206c21af34a5c5',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
